@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/accident_master.dart';
+import '../models/accident_record.dart';
 import '../services/accident_service.dart';
 import '../theme/app_theme.dart';
 import '../services/auth_service.dart';
@@ -47,6 +48,7 @@ class _AccidentListScreenState extends State<AccidentListScreen> {
   AccidentType? _typeFilter;
   OfficeDept? _officeFilter;
   Team? _teamFilter;
+  String? _personFilter; // 発生者(従業員)氏名での絞り込み。
   String _keyword = '';
   AccidentSortOrder _sortOrder = AccidentSortOrder.occurredDesc;
 
@@ -82,6 +84,13 @@ class _AccidentListScreenState extends State<AccidentListScreen> {
         }
         if (_teamFilter != null) {
           records = records.where((r) => r.team == _teamFilter).toList();
+        }
+        if (_personFilter != null) {
+          records = records
+              .where(
+                (r) => r.involvedPersons.any((p) => p.name == _personFilter),
+              )
+              .toList();
         }
         if (_keyword.isNotEmpty) {
           final kw = _keyword.toLowerCase();
@@ -171,6 +180,8 @@ class _AccidentListScreenState extends State<AccidentListScreen> {
                         _filterDropdownOffice(),
                         const SizedBox(width: 8),
                         _filterDropdownTeam(),
+                        const SizedBox(width: 8),
+                        _filterDropdownPerson(service.records),
                       ],
                     ),
                   ),
@@ -358,6 +369,28 @@ class _AccidentListScreenState extends State<AccidentListScreen> {
       onClear: () => setState(() => _teamFilter = null),
     );
   }
+
+  /// 発生者(従業員)氏名での絞り込みチップ。
+  /// 登録済みの全記録から発生者氏名の一覧(重複なし・五十音順)を収集し、
+  /// 入力ミスなく正確に選択できるようにする(検索付きダイアログ)。
+  Widget _filterDropdownPerson(List<AccidentRecord> allRecords) {
+    final names =
+        allRecords
+            .expand((r) => r.involvedPersons)
+            .map((p) => p.name.trim())
+            .where((n) => n.isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
+
+    return _PersonFilterChip(
+      label: _personFilter ?? '従業員名',
+      selected: _personFilter != null,
+      names: names,
+      onSelected: (v) => setState(() => _personFilter = v),
+      onClear: () => setState(() => _personFilter = null),
+    );
+  }
 }
 
 class _FilterChipDropdown<T> extends StatelessWidget {
@@ -439,6 +472,198 @@ class _FilterChipDropdown<T> extends StatelessWidget {
           PopupMenuItem<T>(value: item, child: Text(itemLabel(item))),
       ],
       child: chipContent,
+    );
+  }
+}
+
+/// 発生者(従業員)氏名での絞り込み専用チップ。
+/// 候補が多数になり得るため、PopupMenuButtonではなく検索ボックス付きの
+/// ダイアログを表示し、入力した文字列で候補を絞り込みながら選択できるようにする。
+class _PersonFilterChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final List<String> names;
+  final ValueChanged<String> onSelected;
+  final VoidCallback onClear;
+
+  const _PersonFilterChip({
+    required this.label,
+    required this.selected,
+    required this.names,
+    required this.onSelected,
+    required this.onClear,
+  });
+
+  Future<void> _openPicker(BuildContext context) async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => _PersonFilterDialog(names: names),
+    );
+    if (result != null) {
+      onSelected(result);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 「解除」ボタン部分と「選択」ボタン部分でタップ領域を分離する
+    // (_FilterChipDropdownと同様の方針)。
+    final chipContent = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: selected
+            ? AppColors.secondary.withValues(alpha: 0.12)
+            : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: selected
+              ? AppColors.secondary.withValues(alpha: 0.4)
+              : const Color(0xFFE0E0E0),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            selected ? Icons.check_circle_rounded : Icons.person_search_rounded,
+            size: 15,
+            color: selected ? AppColors.secondary : AppColors.textSecondary,
+          ),
+          const SizedBox(width: 5),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 120),
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: selected ? AppColors.secondary : AppColors.textPrimary,
+              ),
+            ),
+          ),
+          if (selected) ...[
+            const SizedBox(width: 4),
+            GestureDetector(
+              onTap: onClear,
+              behavior: HitTestBehavior.opaque,
+              child: Icon(
+                Icons.close_rounded,
+                size: 15,
+                color: AppColors.secondary,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    return GestureDetector(
+      onTap: () => _openPicker(context),
+      behavior: HitTestBehavior.opaque,
+      child: chipContent,
+    );
+  }
+}
+
+/// 氏名検索ダイアログ本体。入力した文字列で候補をリアルタイムに絞り込む。
+class _PersonFilterDialog extends StatefulWidget {
+  final List<String> names;
+
+  const _PersonFilterDialog({required this.names});
+
+  @override
+  State<_PersonFilterDialog> createState() => _PersonFilterDialogState();
+}
+
+class _PersonFilterDialogState extends State<_PersonFilterDialog> {
+  final TextEditingController _controller = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = _query.isEmpty
+        ? widget.names
+        : widget.names
+              .where((n) => n.toLowerCase().contains(_query.toLowerCase()))
+              .toList();
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360, maxHeight: 480),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '従業員名で絞り込み',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                decoration: InputDecoration(
+                  hintText: '氏名を入力して検索',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+                onChanged: (v) => setState(() => _query = v.trim()),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: filtered.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Center(
+                          child: Text(
+                            '該当する従業員がいません',
+                            style: TextStyle(color: AppColors.textSecondary),
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) =>
+                            const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final name = filtered[index];
+                          return ListTile(
+                            dense: true,
+                            leading: const Icon(
+                              Icons.person_outline_rounded,
+                              size: 20,
+                              color: AppColors.secondary,
+                            ),
+                            title: Text(name),
+                            onTap: () => Navigator.pop(context, name),
+                          );
+                        },
+                      ),
+              ),
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('キャンセル'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
