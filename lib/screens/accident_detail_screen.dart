@@ -1,10 +1,15 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
+import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 import '../models/accident_master.dart';
 import '../models/accident_record.dart';
 import '../models/app_user.dart';
 import '../models/edit_log.dart';
+import '../services/accident_pdf_generator.dart';
 import '../services/accident_service.dart';
 import '../services/ai_analysis_service.dart';
 import '../services/auth_service.dart';
@@ -39,6 +44,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
   String _interviewerName = '';
   DateTime? _meetingDate;
   bool _isSavingFollowUp = false;
+  bool _isGeneratingPdf = false;
 
   @override
   void initState() {
@@ -157,12 +163,76 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('保存に失敗しました: $e'), backgroundColor: AppColors.danger),
+          SnackBar(
+            content: Text('保存に失敗しました: $e'),
+            backgroundColor: AppColors.danger,
+          ),
         );
       }
     } finally {
       if (mounted) setState(() => _isSavingFollowUp = false);
     }
+  }
+
+  /// 個別事故報告書PDFを生成する(印刷・ダウンロード共通)。
+  Future<List<int>?> _buildPdfBytes() async {
+    setState(() => _isGeneratingPdf = true);
+    try {
+      return await AccidentPdfGenerator.generate(_record);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('PDFの生成に失敗しました: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+      return null;
+    } finally {
+      if (mounted) setState(() => _isGeneratingPdf = false);
+    }
+  }
+
+  /// 印刷/プレビューダイアログを開く。
+  Future<void> _printPdf() async {
+    final bytes = await _buildPdfBytes();
+    if (bytes == null) return;
+    final pdfBytes = Uint8List.fromList(bytes);
+    final filename = '事故報告書_${_pdfFileSuffix()}.pdf';
+    await Printing.layoutPdf(
+      onLayout: (_) async => pdfBytes,
+      name: filename,
+      format: PdfPageFormat.a4,
+    );
+  }
+
+  /// PDFファイルとしてダウンロード保存する。
+  Future<void> _downloadPdf() async {
+    final bytes = await _buildPdfBytes();
+    if (bytes == null) return;
+    final pdfBytes = Uint8List.fromList(bytes);
+    final filename = '事故報告書_${_pdfFileSuffix()}.pdf';
+    try {
+      await Printing.sharePdf(bytes: pdfBytes, filename: filename);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('PDFのダウンロードに失敗しました: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  String _pdfFileSuffix() {
+    final r = _record;
+    final noPart = r.no != null
+        ? 'No${r.no}'
+        : DateFormat('yyyyMMdd').format(r.occurredAt);
+    return noPart;
   }
 
   void _showApiKeyMissingDialog() {
@@ -230,6 +300,51 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
         ),
         title: const Text('事故詳細'),
         actions: [
+          _isGeneratingPdf
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 14),
+                  child: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  ),
+                )
+              : PopupMenuButton<String>(
+                  icon: const Icon(Icons.picture_as_pdf_rounded),
+                  tooltip: 'PDFで出力',
+                  onSelected: (value) {
+                    if (value == 'print') {
+                      _printPdf();
+                    } else if (value == 'download') {
+                      _downloadPdf();
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(
+                      value: 'print',
+                      child: Row(
+                        children: [
+                          Icon(Icons.print_rounded, size: 18),
+                          SizedBox(width: 10),
+                          Text('印刷/プレビュー'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'download',
+                      child: Row(
+                        children: [
+                          Icon(Icons.download_rounded, size: 18),
+                          SizedBox(width: 10),
+                          Text('PDFをダウンロード保存'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
           if (canEdit)
             IconButton(
               icon: const Icon(Icons.edit_rounded),
@@ -818,8 +933,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
             for (final name in names)
               DropdownMenuItem(value: name, child: Text(name)),
           ],
-          onChanged: (value) =>
-              setState(() => _interviewerName = value ?? ''),
+          onChanged: (value) => setState(() => _interviewerName = value ?? ''),
         );
       },
     );
