@@ -174,7 +174,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
     }
   }
 
-  /// 個別事故報告書PDFを生成する(印刷・ダウンロード共通)。
+  /// 個別事故速報PDFを生成する(印刷・ダウンロード共通)。
   Future<List<int>?> _buildPdfBytes() async {
     setState(() => _isGeneratingPdf = true);
     try {
@@ -199,7 +199,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
     final bytes = await _buildPdfBytes();
     if (bytes == null) return;
     final pdfBytes = Uint8List.fromList(bytes);
-    final filename = '事故報告書_${_pdfFileSuffix()}.pdf';
+    final filename = '事故速報_${_pdfFileSuffix()}.pdf';
     await Printing.layoutPdf(
       onLayout: (_) async => pdfBytes,
       name: filename,
@@ -212,7 +212,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
     final bytes = await _buildPdfBytes();
     if (bytes == null) return;
     final pdfBytes = Uint8List.fromList(bytes);
-    final filename = '事故報告書_${_pdfFileSuffix()}.pdf';
+    final filename = '事故速報_${_pdfFileSuffix()}.pdf';
     try {
       await Printing.sharePdf(bytes: pdfBytes, filename: filename);
     } catch (e) {

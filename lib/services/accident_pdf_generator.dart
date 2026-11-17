@@ -6,7 +6,9 @@ import 'package:pdf/widgets.dart' as pw;
 import '../models/accident_master.dart';
 import '../models/accident_record.dart';
 
-/// 個別事故記録1件分をA4縦向きのPDFとして出力するジェネレーター。
+/// 個別事故記録1件分をA4縦向きの「事故速報」PDFとして出力するジェネレーター。
+/// ※なぜなぜ分析・事故後対応実績等を含まない一次情報のみのため「速報」と
+///   位置づける(詳細な対策報告書ではない)。
 ///
 /// 【出力範囲(役員・鈴木様確定事項)】
 /// ①基本情報(事故No./発生区分/ステータス/発生日時/場所/発生内容)
@@ -93,7 +95,7 @@ class AccidentPdfGenerator {
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
               pw.Text(
-                '事故報告書',
+                '事故速報',
                 style: pw.TextStyle(
                   fontSize: 18,
                   fontWeight: pw.FontWeight.bold,
