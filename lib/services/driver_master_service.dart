@@ -69,6 +69,54 @@ class DriverMasterService extends ChangeNotifier {
     }
   }
 
+  /// 複数名をまとめて追加する(人事異動時の一括登録、旧システムからの
+  /// データ移行等に使用)。既存登録済みの氏名は自動的にスキップし、
+  /// 新規分のみをバッチ書き込みする。
+  ///
+  /// 戻り値: (追加件数, スキップ(重複)件数)
+  Future<(int added, int skipped)> addDriversBulk(
+    List<String> names, {
+    required String updatedBy,
+  }) async {
+    final existing = _drivers.map((d) => d.name).toSet();
+    final normalizedNames = <String>[];
+    for (final raw in names) {
+      final normalized = normalizeHalfWidthKana(raw.trim());
+      if (normalized.isEmpty) continue;
+      if (existing.contains(normalized)) continue;
+      if (normalizedNames.contains(normalized)) continue; // 入力内の重複も除外
+      normalizedNames.add(normalized);
+    }
+
+    if (normalizedNames.isEmpty) {
+      return (0, names.length);
+    }
+
+    try {
+      final batch = _firestore.batch();
+      final added = <DriverMaster>[];
+      for (final name in normalizedNames) {
+        final docRef = _collection.doc();
+        final driver = DriverMaster(
+          id: docRef.id,
+          name: name,
+          updatedBy: updatedBy,
+        );
+        batch.set(docRef, driver.toMap());
+        added.add(driver);
+      }
+      await batch.commit();
+      _drivers.addAll(added);
+      _drivers.sort((a, b) => a.name.compareTo(b.name));
+      notifyListeners();
+      return (added.length, names.length - added.length);
+    } catch (e) {
+      _error = '乗務員の一括追加に失敗しました: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   /// 乗務員を削除する。
   Future<void> removeDriver(String id) async {
     try {

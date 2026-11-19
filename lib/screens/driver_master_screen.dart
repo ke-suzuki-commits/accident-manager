@@ -113,6 +113,131 @@ class _DriverMasterScreenState extends State<DriverMasterScreen> {
     );
   }
 
+  /// 複数名をまとめて登録するダイアログ。
+  /// 旧「事故・トラブル受付システム」の乗務員マスタシート等からコピー&
+  /// ペーストして、1行1名で一括登録できるようにする。
+  Future<void> _showBulkAddDialog() async {
+    final ctrl = TextEditingController();
+    final auth = context.read<AuthService>();
+    final service = context.read<DriverMasterService>();
+    bool isSubmitting = false;
+    String? errorMessage;
+
+    await showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return AlertDialog(
+              title: const Text('乗務員を一括登録'),
+              content: SizedBox(
+                width: 420,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '1行に1名ずつ氏名を入力(またはExcel等からコピー&ペースト)\n'
+                      '既に登録済みの氏名は自動的にスキップされます。',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: ctrl,
+                      autofocus: true,
+                      minLines: 8,
+                      maxLines: 14,
+                      keyboardType: TextInputType.multiline,
+                      decoration: const InputDecoration(
+                        hintText: '例）\n前川勝利\n太田稔\n赤平達也\n…',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    if (errorMessage != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        errorMessage!,
+                        style: const TextStyle(
+                          color: AppColors.danger,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text('キャンセル'),
+                ),
+                ElevatedButton(
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          final lines = ctrl.text
+                              .split('\n')
+                              .map((e) => e.trim())
+                              .where((e) => e.isNotEmpty)
+                              .toList();
+                          if (lines.isEmpty) {
+                            setState(() => errorMessage = '氏名を1件以上入力してください');
+                            return;
+                          }
+                          setState(() {
+                            isSubmitting = true;
+                            errorMessage = null;
+                          });
+                          try {
+                            final (added, skipped) = await service
+                                .addDriversBulk(
+                                  lines,
+                                  updatedBy: auth.currentUser?.name ?? '(不明)',
+                                );
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext);
+                            }
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    '$added名を追加しました'
+                                    '${skipped > 0 ? '(重複・空欄スキップ: $skipped件)' : ''}',
+                                  ),
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            setState(() {
+                              errorMessage = '$e';
+                              isSubmitting = false;
+                            });
+                          }
+                        },
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('一括登録する'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   Future<void> _confirmRemove(DriverMaster driver) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -152,6 +277,13 @@ class _DriverMasterScreenState extends State<DriverMasterScreen> {
           decoration: const BoxDecoration(gradient: AppColors.headerGradient),
         ),
         title: const Text('乗務員マスタ管理'),
+        actions: [
+          IconButton(
+            tooltip: '一括登録(複数名まとめて追加)',
+            icon: const Icon(Icons.playlist_add_rounded),
+            onPressed: _showBulkAddDialog,
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _showAddDialog,
