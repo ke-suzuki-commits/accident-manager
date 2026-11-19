@@ -487,7 +487,15 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
       ('発生区分（庸車/自社）', r.office.isCharter ? '庸車事故' : '自社事故'),
       ('班（発生時点）', r.team.label),
       ('責任区分', r.responsibility.label),
+      if (r.detailCategory.isNotEmpty) ('詳細区分', r.detailCategory),
       if (r.partsCause != null) ('発生要因', r.partsCause!.label),
+      if (r.receivedAt != null)
+        (
+          '受付日時',
+          DateFormat('yyyy年MM月dd日 HH:mm').format(r.receivedAt!),
+        ),
+      if (r.vehicleNumber.isNotEmpty) ('車番', r.vehicleNumber),
+      if (r.weather != Weather.unknown) ('天気', r.weather.label),
       ('相手方/荷主', r.counterparty.isEmpty ? '-' : r.counterparty),
       ('保険有無', r.insurance.label),
       (

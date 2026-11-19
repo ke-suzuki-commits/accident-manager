@@ -156,6 +156,20 @@ class AccidentPdfGenerator {
             ('発生場所', r.location.isEmpty ? '-' : r.location),
           ]),
           pw.SizedBox(height: 10),
+          _rowPair([
+            (
+              '受付日時',
+              r.receivedAt != null
+                  ? DateFormat('yyyy年MM月dd日 HH:mm').format(r.receivedAt!)
+                  : '-',
+            ),
+            ('車番', r.vehicleNumber.isEmpty ? '-' : r.vehicleNumber),
+            (
+              '天気',
+              r.weather == Weather.unknown ? '-' : r.weather.label,
+            ),
+          ]),
+          pw.SizedBox(height: 10),
           pw.Text(
             '発生内容',
             style: pw.TextStyle(
@@ -194,6 +208,7 @@ class AccidentPdfGenerator {
       ('発生区分(庸車/自社)', r.office.isCharter ? '庸車事故' : '自社事故'),
       ('班(発生時点)', r.team.label),
       ('責任区分', r.responsibility.label),
+      if (r.detailCategory.isNotEmpty) ('詳細区分', r.detailCategory),
       if (r.partsCause != null) ('発生要因', r.partsCause!.label),
       ('相手方/荷主', r.counterparty.isEmpty ? '-' : r.counterparty),
       ('保険有無', r.insurance.label),
@@ -398,6 +413,8 @@ class AccidentPdfGenerator {
         return const PdfColor.fromInt(0xFFFF5722);
       case AccidentType.claim:
         return const PdfColor.fromInt(0xFF5B5E72);
+      case AccidentType.otherIncident:
+        return const PdfColor.fromInt(0xFF78909C);
     }
   }
 

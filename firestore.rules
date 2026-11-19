@@ -56,5 +56,19 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create, update, delete: if isAdmin();
     }
+
+    // 乗務員マスタ(周知確認サイン簿用の氏名リスト)。閲覧は全員可、設定は管理者のみ。
+    match /driver_masters/{driverId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 速報メール送信記録(どの事故についていつ・誰に送信したかの履歴)。
+    // 閲覧は全員可、作成は編集者/管理者のみ、更新・削除は不可(改ざん防止)。
+    match /accident_email_logs/{logId} {
+      allow read: if isSignedIn();
+      allow create: if isEditorOrAdmin();
+      allow update, delete: if false;
+    }
   }
 }

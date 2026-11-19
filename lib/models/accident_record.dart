@@ -247,10 +247,20 @@ class AccidentRecord {
   final AccidentType accidentType; // 発生区分
   final Responsibility responsibility; // 責任区分（有責/無責/責任区分不明）
   final PartsAccidentCause? partsCause; // 部品事故発生要因（部品事故の場合のみ）
-  final DateTime occurredAt; // 発生日時
+  final DateTime occurredAt; // 発生日時（事故・トラブルが実際に発生した日時）
+  // 受付日時（管理者・事務員が事故・トラブルの報告を受けた日時）。
+  // 発生日時とは別概念のため独立して保持する(旧事故・トラブル受付システム
+  // からの統合対応)。未入力の場合はnull。
+  final DateTime? receivedAt;
   final int fiscalYear; // 年度（4月始まり）
   final int fiscalMonth; // 発生月（1-12）
   final String location; // 発生場所
+  final String vehicleNumber; // 車番(旧事故・トラブル受付システムからの統合対応)
+  final Weather weather; // 天気(固定選択式、旧事故・トラブル受付システムからの統合対応)
+  // 詳細区分(発生区分=形態ごとの詳細な内訳)。
+  // 「ルール違反」の場合のみ自由入力(手入力)、それ以外は
+  // detailCategoryOptionsの固定選択肢から選ぶ。未選択時は空文字。
+  final String detailCategory;
   // 発生者(起因者)情報。ドライバーに限らず事務員・倉庫作業者等も対象と
   // なるため「発生者」という中立的な名称にしている。起因者が複数名の
   // 場合(例:複数人の連携ミス)にも対応するためリストで保持する。
@@ -278,9 +288,13 @@ class AccidentRecord {
     this.responsibility = Responsibility.atFault,
     this.partsCause,
     required this.occurredAt,
+    this.receivedAt,
     int? fiscalYear,
     int? fiscalMonth,
     this.location = '',
+    this.vehicleNumber = '',
+    this.weather = Weather.unknown,
+    this.detailCategory = '',
     List<PersonInvolved>? involvedPersons,
     this.insurance = InsuranceStatus.unknown,
     this.compensationAmount = 0,
@@ -333,9 +347,13 @@ class AccidentRecord {
     'responsibility': responsibility.name,
     'partsCause': partsCause?.name,
     'occurredAt': occurredAt.toIso8601String(),
+    'receivedAt': receivedAt?.toIso8601String(),
     'fiscalYear': fiscalYear,
     'fiscalMonth': fiscalMonth,
     'location': location,
+    'vehicleNumber': vehicleNumber,
+    'weather': weather.name,
+    'detailCategory': detailCategory,
     'involvedPersons': involvedPersons.map((p) => p.toMap()).toList(),
     'insurance': insurance.name,
     'compensationAmount': compensationAmount,
@@ -385,12 +403,27 @@ class AccidentRecord {
             )
           : null,
       occurredAt: DateTime.parse(map['occurredAt'] as String),
+      // 既存データ(受付日時導入以前のもの)にはreceivedAtが存在しないため、
+      // その場合はnull(未入力)として扱う(後方互換)。
+      receivedAt: map['receivedAt'] != null
+          ? DateTime.parse(map['receivedAt'] as String)
+          : null,
       fiscalYear: map['fiscalYear'] as int?,
       fiscalMonth: map['fiscalMonth'] as int?,
       // 半角カタカナの濁点/半濁点による文字化け(豆腐表示)を防ぐため、
       // 読み込み時に全角へ正規化する(Excel移行データ・既存Firestoreデータにも
       // 自動適用され、データ移行スクリプトなしで表示不具合が解消される)。
       location: normalizeHalfWidthKana(map['location'] as String? ?? ''),
+      vehicleNumber: normalizeHalfWidthKana(
+        map['vehicleNumber'] as String? ?? '',
+      ),
+      weather: Weather.values.firstWhere(
+        (e) => e.name == map['weather'],
+        orElse: () => Weather.unknown,
+      ),
+      detailCategory: normalizeHalfWidthKana(
+        map['detailCategory'] as String? ?? '',
+      ),
       involvedPersons: _parseInvolvedPersons(map),
       insurance: InsuranceStatus.values.firstWhere(
         (e) => e.name == map['insurance'],
@@ -467,7 +500,12 @@ class AccidentRecord {
     PartsAccidentCause? partsCause,
     bool clearPartsCause = false,
     DateTime? occurredAt,
+    DateTime? receivedAt,
+    bool clearReceivedAt = false,
     String? location,
+    String? vehicleNumber,
+    Weather? weather,
+    String? detailCategory,
     List<PersonInvolved>? involvedPersons,
     InsuranceStatus? insurance,
     double? compensationAmount,
@@ -494,9 +532,13 @@ class AccidentRecord {
       responsibility: responsibility ?? this.responsibility,
       partsCause: clearPartsCause ? null : (partsCause ?? this.partsCause),
       occurredAt: newOccurredAt,
+      receivedAt: clearReceivedAt ? null : (receivedAt ?? this.receivedAt),
       fiscalYear: calcFiscalYear(newOccurredAt),
       fiscalMonth: newOccurredAt.month,
       location: location ?? this.location,
+      vehicleNumber: vehicleNumber ?? this.vehicleNumber,
+      weather: weather ?? this.weather,
+      detailCategory: detailCategory ?? this.detailCategory,
       involvedPersons: involvedPersons ?? this.involvedPersons,
       insurance: insurance ?? this.insurance,
       compensationAmount: compensationAmount ?? this.compensationAmount,

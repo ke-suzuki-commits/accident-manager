@@ -4,6 +4,8 @@ import '../services/accident_service.dart';
 import '../services/auth_service.dart';
 import '../services/settings_service.dart';
 import '../theme/app_theme.dart';
+import 'driver_master_screen.dart';
+import 'email_recipient_setting_screen.dart';
 import 'employee_management_screen.dart';
 import 'target_setting_screen.dart';
 import 'team_master_screen.dart';
@@ -198,6 +200,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           )
                         : null,
                     onTap: _isRenumbering ? null : _confirmRenumber,
+                  ),
+                  const Divider(height: 24),
+                  _menuTile(
+                    context,
+                    icon: Icons.badge_rounded,
+                    label: '乗務員マスタ管理',
+                    subtitle: '周知確認サイン簿に使用する乗務員名簿の追加・削除',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const DriverMasterScreen(),
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 24),
+                  _menuTile(
+                    context,
+                    icon: Icons.mark_email_read_rounded,
+                    label: '速報メール送信先設定',
+                    subtitle: '事故速報メールの送信先アドレスを管理',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const EmailRecipientSettingScreen(),
+                      ),
+                    ),
                   ),
                 ],
               ),

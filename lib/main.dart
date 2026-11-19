@@ -12,6 +12,7 @@ import 'repositories/firestore_accident_repository.dart';
 import 'services/accident_service.dart';
 import 'services/accident_target_service.dart';
 import 'services/auth_service.dart';
+import 'services/driver_master_service.dart';
 import 'services/settings_service.dart';
 import 'services/team_master_service.dart';
 import 'theme/app_theme.dart';
@@ -79,6 +80,7 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => AuthService()),
         ChangeNotifierProvider(create: (_) => AccidentTargetService()),
         ChangeNotifierProvider(create: (_) => TeamMasterService()),
+        ChangeNotifierProvider(create: (_) => DriverMasterService()),
         ChangeNotifierProvider.value(value: settingsService),
       ],
       child: MaterialApp(

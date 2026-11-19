@@ -37,7 +37,10 @@ enum AccidentType {
   labor('労災事故'),
   environment('環境事故'),
   ruleViolation('ルール違反'),
-  claim('クレーム');
+  claim('クレーム'),
+  // 旧事故・トラブル受付システム(GAS)の「その他」区分を統合するため、
+  // 役員・鈴木様の指示により「クレーム」の下に新設(2025年統合対応)。
+  otherIncident('その他');
 
   final String label;
   const AccidentType(this.label);
@@ -46,6 +49,63 @@ enum AccidentType {
     return AccidentType.values.firstWhere(
       (e) => e.label == label,
       orElse: () => AccidentType.property,
+    );
+  }
+}
+
+/// 発生区分(形態)ごとの詳細区分の固定選択肢。
+/// 旧事故・トラブル受付システム(GAS)の「詳細区分」列をそのまま移植したもの。
+/// ※ここに存在しない発生区分(交通事故・部品事故・労災事故・環境事故・クレーム)は
+///   詳細区分を持たない。
+/// ※「ルール違反」は項目数が多いため固定選択肢を持たず、自由入力(手入力)とする
+///   (AccidentRecord.detailCategoryに直接入力文字列を保存する)。
+/// ※旧「荷物」区分は役員指示により「製品事故」に統合されたため、
+///   荷物の詳細区分(輸送中/リフト作業中/手作業/その他)は製品事故の
+///   詳細区分としてそのまま引き継ぐ。
+const Map<AccidentType, List<String>> detailCategoryOptions = {
+  AccidentType.product: ['輸送中', 'リフト作業中', '手作業', 'その他'],
+  AccidentType.property: ['自車', '納品先', 'その他'],
+  AccidentType.info: ['その他', '伝票忘れ', '伝票製品アンマッチ'],
+  AccidentType.delivery: ['誤納入', '納入遅延', 'ピッキングミス'],
+  AccidentType.otherIncident: ['アルコール検出', '油漏れ', 'オイル漏れ'],
+};
+
+/// 発生区分が「詳細区分」入力欄を持つかどうか。
+/// (固定選択肢を持つ区分、またはルール違反の自由入力のいずれか)
+bool accidentTypeHasDetailCategory(AccidentType type) {
+  return detailCategoryOptions.containsKey(type) ||
+      type == AccidentType.ruleViolation;
+}
+
+/// 天気（事故・トラブル受付システムからの固定選択式項目）
+enum Weather {
+  sunny('晴れ'),
+  cloudy('曇り'),
+  rainy('雨'),
+  snowy('雪'),
+  unknown('不明');
+
+  final String label;
+  const Weather(this.label);
+
+  static Weather fromLabel(String? label) {
+    if (label == null) return Weather.unknown;
+    // 旧システムの表記ゆれ(晴/晴れ、曇/曇り)を吸収する。
+    switch (label) {
+      case '晴':
+      case '晴れ':
+        return Weather.sunny;
+      case '曇':
+      case '曇り':
+        return Weather.cloudy;
+      case '雨':
+        return Weather.rainy;
+      case '雪':
+        return Weather.snowy;
+    }
+    return Weather.values.firstWhere(
+      (e) => e.label == label,
+      orElse: () => Weather.unknown,
     );
   }
 }

@@ -56,6 +56,8 @@ class AppColors {
         return const Color(0xFFFFB300); // 黄
       case AccidentType.claim:
         return const Color(0xFF6D4C41); // 茶
+      case AccidentType.otherIncident:
+        return const Color(0xFF78909C); // 青グレー
     }
   }
 

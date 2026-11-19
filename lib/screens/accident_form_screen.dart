@@ -25,9 +25,16 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
   late Responsibility _responsibility;
   PartsAccidentCause? _partsCause;
   late DateTime _occurredAt;
+  DateTime? _receivedAt;
   late InsuranceStatus _insurance;
+  late Weather _weather;
+  // 詳細区分: 固定選択肢を持つ区分はドロップダウンの選択値、
+  // ルール違反のみ自由入力のためコントローラーで保持する。
+  String? _detailCategorySelected;
+  final _detailCategoryFreeCtrl = TextEditingController();
 
   final _locationCtrl = TextEditingController();
+  final _vehicleNumberCtrl = TextEditingController();
   final _counterpartyCtrl = TextEditingController();
   final _descriptionCtrl = TextEditingController();
   final _compensationCtrl = TextEditingController();
@@ -50,9 +57,21 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
     _responsibility = e?.responsibility ?? Responsibility.atFault;
     _partsCause = e?.partsCause;
     _occurredAt = e?.occurredAt ?? DateTime.now();
+    _receivedAt = e?.receivedAt;
     _insurance = e?.insurance ?? InsuranceStatus.unknown;
+    _weather = e?.weather ?? Weather.unknown;
+    // 詳細区分の初期値振り分け:既存データが固定選択肢に含まれていれば
+    // ドロップダウンへ、含まれていなければ(ルール違反等)自由入力欄へ。
+    final initialDetail = e?.detailCategory ?? '';
+    final options = detailCategoryOptions[_accidentType] ?? const [];
+    if (initialDetail.isNotEmpty && options.contains(initialDetail)) {
+      _detailCategorySelected = initialDetail;
+    } else {
+      _detailCategoryFreeCtrl.text = initialDetail;
+    }
 
     _locationCtrl.text = e?.location ?? '';
+    _vehicleNumberCtrl.text = e?.vehicleNumber ?? '';
     if (e != null && e.involvedPersons.isNotEmpty) {
       for (final p in e.involvedPersons) {
         _persons.add(_PersonFormData.fromPerson(p));
@@ -75,6 +94,8 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
   @override
   void dispose() {
     _locationCtrl.dispose();
+    _vehicleNumberCtrl.dispose();
+    _detailCategoryFreeCtrl.dispose();
     for (final p in _persons) {
       p.dispose();
     }
@@ -111,6 +132,32 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
     if (!mounted) return;
     setState(() {
       _occurredAt = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        time?.hour ?? 0,
+        time?.minute ?? 0,
+      );
+    });
+  }
+
+  /// 受付日時(管理者・事務員が事故・トラブルの報告を受けた日時)の選択。
+  /// 発生日時とは別概念のため独立して入力する。未入力(null)も許容する。
+  Future<void> _pickReceivedAt() async {
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _receivedAt ?? DateTime.now(),
+      firstDate: DateTime(2015),
+      lastDate: DateTime(2100),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_receivedAt ?? DateTime.now()),
+    );
+    if (!mounted) return;
+    setState(() {
+      _receivedAt = DateTime(
         date.year,
         date.month,
         date.day,
@@ -162,10 +209,14 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
       responsibility: _responsibility,
       partsCause: _accidentType == AccidentType.parts ? _partsCause : null,
       occurredAt: _occurredAt,
+      receivedAt: _receivedAt,
       // IME入力モードの誤りで半角カタカナが混在した場合の文字化け
       // (例: 「ｽｽﾞｷ」の濁点が豆腐表示になる)を防ぐため、保存時に
       // 全角カタカナへ正規化しておく。
       location: normalizeHalfWidthKana(_locationCtrl.text.trim()),
+      vehicleNumber: normalizeHalfWidthKana(_vehicleNumberCtrl.text.trim()),
+      weather: _weather,
+      detailCategory: normalizeHalfWidthKana(_currentDetailCategoryText()),
       // 発生者情報(複数名)。氏名・社員番号・年齢等が全て空の入力欄は
       // 保存対象から除外する(空の発生者が配列に紛れ込まないようにする)。
       involvedPersons: _persons
@@ -206,6 +257,17 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
     if (mounted) Navigator.pop(context, record);
   }
 
+  /// 現在の発生区分に応じて、詳細区分の入力値(固定選択 or 自由入力)を返す。
+  String _currentDetailCategoryText() {
+    if (_accidentType == AccidentType.ruleViolation) {
+      return _detailCategoryFreeCtrl.text.trim();
+    }
+    if (detailCategoryOptions.containsKey(_accidentType)) {
+      return _detailCategorySelected ?? '';
+    }
+    return '';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -226,6 +288,14 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
               children: [
                 _sectionCard('基本情報', [
                   _dateField(),
+                  const SizedBox(height: 12),
+                  _receivedAtField(),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '※受付日時: 管理者・事務員が事故・トラブルの報告を受けた日時'
+                    '（発生日時とは別に記録されます。任意項目）',
+                    style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                  ),
                   const SizedBox(height: 12),
                   _dropdownField<OfficeDept>(
                     label: '発生部署',
@@ -253,6 +323,10 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
                       if (_accidentType != AccidentType.parts) {
                         _partsCause = null;
                       }
+                      // 発生区分を変えたら詳細区分の選択状態をリセットする
+                      // (前区分の選択肢が新区分では無効なため)。
+                      _detailCategorySelected = null;
+                      _detailCategoryFreeCtrl.clear();
                     }),
                   ),
                   if (_accidentType == AccidentType.parts) ...[
@@ -264,6 +338,10 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
                       itemLabel: (e) => e.label,
                       onChanged: (v) => setState(() => _partsCause = v),
                     ),
+                  ],
+                  if (accidentTypeHasDetailCategory(_accidentType)) ...[
+                    const SizedBox(height: 12),
+                    _detailCategoryField(),
                   ],
                   const SizedBox(height: 12),
                   _dropdownField<Responsibility>(
@@ -287,6 +365,16 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
                     ),
                   const SizedBox(height: 12),
                   _textField(_locationCtrl, '発生場所'),
+                  const SizedBox(height: 12),
+                  _textField(_vehicleNumberCtrl, '車番'),
+                  const SizedBox(height: 12),
+                  _dropdownField<Weather>(
+                    label: '天気',
+                    value: _weather,
+                    items: Weather.values,
+                    itemLabel: (e) => e.label,
+                    onChanged: (v) => setState(() => _weather = v!),
+                  ),
                 ]),
                 const SizedBox(height: 16),
                 _sectionCard('発生内容', [
@@ -518,6 +606,53 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
           '${_occurredAt.hour.toString().padLeft(2, '0')}:${_occurredAt.minute.toString().padLeft(2, '0')}',
         ),
       ),
+    );
+  }
+
+  /// 受付日時フィールド(任意項目)。未設定時は「未入力」を表示し、
+  /// クリアボタンで一度設定した日時を取り消せるようにする。
+  Widget _receivedAtField() {
+    return InkWell(
+      onTap: _pickReceivedAt,
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: '受付日時（任意）',
+          suffixIcon: _receivedAt != null
+              ? IconButton(
+                  icon: const Icon(Icons.clear_rounded, size: 18),
+                  onPressed: () => setState(() => _receivedAt = null),
+                )
+              : null,
+        ),
+        child: Text(
+          _receivedAt != null
+              ? '${_receivedAt!.year}/${_receivedAt!.month.toString().padLeft(2, '0')}/${_receivedAt!.day.toString().padLeft(2, '0')} '
+                    '${_receivedAt!.hour.toString().padLeft(2, '0')}:${_receivedAt!.minute.toString().padLeft(2, '0')}'
+              : '未入力',
+          style: TextStyle(
+            color: _receivedAt != null
+                ? AppColors.textPrimary
+                : AppColors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 詳細区分の入力欄。
+  /// - ルール違反: 項目数が多いため固定選択肢を持たず自由入力(手入力)。
+  /// - それ以外(固定選択肢を持つ区分): ドロップダウンから選択。
+  Widget _detailCategoryField() {
+    if (_accidentType == AccidentType.ruleViolation) {
+      return _textField(_detailCategoryFreeCtrl, '詳細区分（手入力）');
+    }
+    final options = detailCategoryOptions[_accidentType] ?? const [];
+    return _dropdownField<String>(
+      label: '詳細区分',
+      value: _detailCategorySelected,
+      items: options,
+      itemLabel: (e) => e,
+      onChanged: (v) => setState(() => _detailCategorySelected = v),
     );
   }
 

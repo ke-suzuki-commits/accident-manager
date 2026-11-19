@@ -5,6 +5,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/email_recipient.dart';
+
 /// アプリ設定を管理するサービス。
 ///
 /// - Gemini APIキー: 全社共有の設定のため Firestore(`app_settings/gemini`)で管理する。
@@ -20,6 +22,9 @@ class SettingsService extends ChangeNotifier {
   static const _keyUserName = 'user_name';
   static const String _collectionName = 'app_settings';
   static const String _geminiDocId = 'gemini';
+  // 速報メール送信先設定(社員アカウント選択+任意メールアドレスの併用リスト)。
+  // 全社共有設定のためGemini APIキーと同様にFirestoreで一元管理する。
+  static const String _emailRecipientsDocId = 'accident_email_recipients';
 
   final FirebaseFirestore? _firestore;
   final FirebaseAuth? _auth;
@@ -29,8 +34,14 @@ class SettingsService extends ChangeNotifier {
   bool _isLoadingApiKey = true;
   String? _apiKeyError;
 
+  List<EmailRecipient> _emailRecipients = [];
+  bool _isLoadingEmailRecipients = true;
+  String? _emailRecipientsError;
+
   StreamSubscription<User?>? _authSub;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _apiKeySub;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+  _emailRecipientsSub;
 
   /// [firestore]・[auth]がnull(=Firebase未接続)の場合は、APIキーの共有機能を
   /// 無効化し、業務が止まらないよう安全側(キー未設定状態)にフォールバックする。
@@ -44,6 +55,11 @@ class SettingsService extends ChangeNotifier {
   bool get isLoadingApiKey => _isLoadingApiKey;
   String? get apiKeyError => _apiKeyError;
 
+  List<EmailRecipient> get emailRecipients =>
+      List.unmodifiable(_emailRecipients);
+  bool get isLoadingEmailRecipients => _isLoadingEmailRecipients;
+  String? get emailRecipientsError => _emailRecipientsError;
+
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     _userName = prefs.getString(_keyUserName) ?? '';
@@ -55,6 +71,8 @@ class SettingsService extends ChangeNotifier {
       // Firebase未接続時はAPIキー共有機能を利用できない。
       _isLoadingApiKey = false;
       _apiKeyError = 'Firebaseに接続できていないため、Gemini APIキーを取得できません。';
+      _isLoadingEmailRecipients = false;
+      _emailRecipientsError = 'Firebaseに接続できていないため、送信先を取得できません。';
       notifyListeners();
       return;
     }
@@ -63,6 +81,8 @@ class SettingsService extends ChangeNotifier {
     _authSub = auth.authStateChanges().listen((user) {
       _apiKeySub?.cancel();
       _apiKeySub = null;
+      _emailRecipientsSub?.cancel();
+      _emailRecipientsSub = null;
 
       if (user == null) {
         // ログアウト中はFirestoreの`app_settings`を読む権限がないため、
@@ -71,11 +91,15 @@ class SettingsService extends ChangeNotifier {
         _geminiApiKey = '';
         _isLoadingApiKey = false;
         _apiKeyError = null;
+        _emailRecipients = [];
+        _isLoadingEmailRecipients = false;
+        _emailRecipientsError = null;
         notifyListeners();
         return;
       }
 
       _isLoadingApiKey = true;
+      _isLoadingEmailRecipients = true;
       notifyListeners();
       _apiKeySub = firestore
           .collection(_collectionName)
@@ -91,6 +115,27 @@ class SettingsService extends ChangeNotifier {
             onError: (e) {
               _isLoadingApiKey = false;
               _apiKeyError = 'Gemini APIキーの取得に失敗しました: $e';
+              notifyListeners();
+            },
+          );
+
+      _emailRecipientsSub = firestore
+          .collection(_collectionName)
+          .doc(_emailRecipientsDocId)
+          .snapshots()
+          .listen(
+            (doc) {
+              final list = doc.data()?['recipients'] as List? ?? [];
+              _emailRecipients = list
+                  .map((e) => EmailRecipient.fromMap(e as Map<dynamic, dynamic>))
+                  .toList();
+              _isLoadingEmailRecipients = false;
+              _emailRecipientsError = null;
+              notifyListeners();
+            },
+            onError: (e) {
+              _isLoadingEmailRecipients = false;
+              _emailRecipientsError = '送信先の取得に失敗しました: $e';
               notifyListeners();
             },
           );
@@ -120,10 +165,30 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 管理者が速報メールの送信先リストを設定する(Firestore経由・全社共有)。
+  /// 社員アカウント選択・任意メールアドレス直接追加の両方を1つのリストで管理する。
+  Future<void> setEmailRecipients(
+    List<EmailRecipient> recipients, {
+    required String updatedBy,
+  }) async {
+    final firestore = _firestore;
+    if (firestore == null) {
+      throw StateError('Firebaseに接続できていないため、送信先を保存できません。');
+    }
+    await firestore.collection(_collectionName).doc(_emailRecipientsDocId).set({
+      'recipients': recipients.map((e) => e.toMap()).toList(),
+      'updatedAt': FieldValue.serverTimestamp(),
+      'updatedBy': updatedBy,
+    });
+    _emailRecipients = recipients;
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _authSub?.cancel();
     _apiKeySub?.cancel();
+    _emailRecipientsSub?.cancel();
     super.dispose();
   }
 }
