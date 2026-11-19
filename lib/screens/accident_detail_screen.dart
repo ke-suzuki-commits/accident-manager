@@ -13,12 +13,17 @@ import '../services/accident_pdf_generator.dart';
 import '../services/accident_service.dart';
 import '../services/ai_analysis_service.dart';
 import '../services/auth_service.dart';
+import '../services/driver_master_service.dart';
+import '../services/incident_notice_pdf_generator.dart';
 import '../services/settings_service.dart';
 import '../services/team_master_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/kana_normalize.dart';
 import '../widgets/accident_no_badge.dart';
 import 'accident_form_screen.dart';
+
+/// 旧「事故・トラブル受付システム」様式PDFの種類。
+enum _LegacyPdfKind { admin, driver, signSheet }
 
 class AccidentDetailScreen extends StatefulWidget {
   final AccidentRecord record;
@@ -51,6 +56,11 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
     super.initState();
     _record = widget.record;
     _syncControllers();
+    // 周知確認サイン簿PDF生成時に乗務員マスタの氏名一覧を使うため、
+    // 設定画面を未訪問でも最新状態を取得できるようここで読み込んでおく。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<DriverMasterService>().loadDrivers();
+    });
   }
 
   void _syncControllers() {
@@ -235,6 +245,248 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
     return noPart;
   }
 
+  /// 旧システム様式PDF(管理者用/乗務員展開用/周知確認サイン簿)を生成する。
+  Future<List<int>?> _buildLegacyPdfBytes(_LegacyPdfKind kind) async {
+    setState(() => _isGeneratingPdf = true);
+    try {
+      switch (kind) {
+        case _LegacyPdfKind.admin:
+          return await IncidentNoticePdfGenerator.generateAdmin(_record);
+        case _LegacyPdfKind.driver:
+          return await IncidentNoticePdfGenerator.generateDriver(_record);
+        case _LegacyPdfKind.signSheet:
+          final driverNames = mounted
+              ? context.read<DriverMasterService>().allDriverNames
+              : <String>[];
+          return await IncidentNoticePdfGenerator.generateSignSheet(
+            _record,
+            driverNames,
+          );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('PDFの生成に失敗しました: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+      return null;
+    } finally {
+      if (mounted) setState(() => _isGeneratingPdf = false);
+    }
+  }
+
+  String _legacyPdfFilename(_LegacyPdfKind kind) {
+    final suffix = _pdfFileSuffix();
+    switch (kind) {
+      case _LegacyPdfKind.admin:
+        return 'トラブル受付書_管理者用_$suffix.pdf';
+      case _LegacyPdfKind.driver:
+        return 'トラブル発生連絡_乗務員展開用_$suffix.pdf';
+      case _LegacyPdfKind.signSheet:
+        return '周知確認サイン簿_$suffix.pdf';
+    }
+  }
+
+  Future<void> _printLegacyPdf(_LegacyPdfKind kind) async {
+    if (kind == _LegacyPdfKind.signSheet) {
+      // 画面表示直後の読み込み中に判定してしまい誤って警告を出さないよう、
+      // ここで最新の乗務員マスタを確実に取得してから件数を判定する。
+      await context.read<DriverMasterService>().loadDrivers();
+      if (!mounted) return;
+      final hasDrivers = context.read<DriverMasterService>().allDriverNames.isNotEmpty;
+      if (!hasDrivers) {
+        final proceed = await _confirmEmptyDriverMaster();
+        if (proceed != true) return;
+      }
+    }
+    final bytes = await _buildLegacyPdfBytes(kind);
+    if (bytes == null) return;
+    final pdfBytes = Uint8List.fromList(bytes);
+    await Printing.layoutPdf(
+      onLayout: (_) async => pdfBytes,
+      name: _legacyPdfFilename(kind),
+      format: PdfPageFormat.a4,
+    );
+  }
+
+  Future<void> _downloadLegacyPdf(_LegacyPdfKind kind) async {
+    if (kind == _LegacyPdfKind.signSheet) {
+      await context.read<DriverMasterService>().loadDrivers();
+      if (!mounted) return;
+      final hasDrivers = context.read<DriverMasterService>().allDriverNames.isNotEmpty;
+      if (!hasDrivers) {
+        final proceed = await _confirmEmptyDriverMaster();
+        if (proceed != true) return;
+      }
+    }
+    final bytes = await _buildLegacyPdfBytes(kind);
+    if (bytes == null) return;
+    final pdfBytes = Uint8List.fromList(bytes);
+    try {
+      await Printing.sharePdf(bytes: pdfBytes, filename: _legacyPdfFilename(kind));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('PDFのダウンロードに失敗しました: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  /// 乗務員マスタが未登録の状態でサイン簿を出力しようとした場合の確認ダイアログ。
+  Future<bool?> _confirmEmptyDriverMaster() {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('乗務員マスタが未登録です'),
+        content: const Text(
+          '乗務員マスタに1名も登録されていないため、サイン簿の氏名欄が空欄のまま出力されます。\n'
+          '先に「設定」→「乗務員マスタ管理」から乗務員を登録することをおすすめします。\n\n'
+          'このまま出力しますか？',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('キャンセル'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('このまま出力する'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 旧システム様式PDF(3種)を選択するボトムシートを開く。
+  void _openLegacyPdfSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        return Container(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const Text(
+                '旧システム様式で出力',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                '事故・トラブル受付システムで使用していた帳票を出力します。',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 16),
+              _legacyPdfTile(
+                icon: Icons.assignment_rounded,
+                color: const Color(0xFF1565C0),
+                title: 'トラブル・クレーム受付書（管理者用）',
+                subtitle: '6段階承認欄付き',
+                kind: _LegacyPdfKind.admin,
+              ),
+              const SizedBox(height: 10),
+              _legacyPdfTile(
+                icon: Icons.campaign_rounded,
+                color: const Color(0xFFD32F2F),
+                title: '【安全周知】トラブル発生連絡（乗務員展開用）',
+                subtitle: '乗務員への展開・周知用',
+                kind: _LegacyPdfKind.driver,
+              ),
+              const SizedBox(height: 10),
+              _legacyPdfTile(
+                icon: Icons.fact_check_rounded,
+                color: const Color(0xFF1565C0),
+                title: '事故・トラブル周知確認サイン簿',
+                subtitle: '乗務員マスタ連動・署名欄付き',
+                kind: _LegacyPdfKind.signSheet,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _legacyPdfTile({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String subtitle,
+    required _LegacyPdfKind kind,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: ListTile(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              leading: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: color, size: 20),
+              ),
+              title: Text(
+                title,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              subtitle: Text(
+                subtitle,
+                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                _printLegacyPdf(kind);
+              },
+            ),
+          ),
+          IconButton(
+            tooltip: 'ダウンロード',
+            icon: const Icon(Icons.download_rounded, size: 20),
+            onPressed: () {
+              Navigator.pop(context);
+              _downloadLegacyPdf(kind);
+            },
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
+    );
+  }
+
   void _showApiKeyMissingDialog() {
     showDialog(
       context: context,
@@ -345,6 +597,12 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
                     ),
                   ],
                 ),
+          if (!_isGeneratingPdf)
+            IconButton(
+              tooltip: '旧システム様式で出力',
+              icon: const Icon(Icons.description_rounded),
+              onPressed: _openLegacyPdfSheet,
+            ),
           if (canEdit)
             IconButton(
               icon: const Icon(Icons.edit_rounded),
