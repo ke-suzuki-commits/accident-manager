@@ -15,6 +15,7 @@ import '../services/ai_analysis_service.dart';
 import '../services/auth_service.dart';
 import '../services/driver_master_service.dart';
 import '../services/incident_notice_pdf_generator.dart';
+import '../services/reflection_guidance_pdf_generator.dart';
 import '../services/settings_service.dart';
 import '../services/team_master_service.dart';
 import '../theme/app_theme.dart';
@@ -23,7 +24,7 @@ import '../widgets/accident_no_badge.dart';
 import 'accident_form_screen.dart';
 
 /// 旧「事故・トラブル受付システム」様式PDFの種類。
-enum _LegacyPdfKind { admin, driver, signSheet }
+enum _LegacyPdfKind { admin, driver, signSheet, reflection, guidance }
 
 class AccidentDetailScreen extends StatefulWidget {
   final AccidentRecord record;
@@ -50,6 +51,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
   DateTime? _meetingDate;
   bool _isSavingFollowUp = false;
   bool _isGeneratingPdf = false;
+  bool _isSavingSubmission = false;
 
   @override
   void initState() {
@@ -184,6 +186,54 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
     }
   }
 
+  /// 反省文/指導書の提出状況をトグルする(即時保存)。
+  /// 有責事故の当事者にどちらを提出させるかは管理者が後日判断するため、
+  /// 2項目は独立してON/OFFできるようにしている。
+  /// ※ 事後対応の実績(followUp)と同様、単純な事務チェックのため
+  ///   編集履歴(edit_logs)には記録しない。
+  Future<void> _toggleSubmission({required bool isReflection}) async {
+    final auth = context.read<AuthService>();
+    setState(() => _isSavingSubmission = true);
+    try {
+      final current = _record.submission;
+      final updated = _record.copyWith(
+        submission: isReflection
+            ? current.copyWith(
+                reflectionSubmitted: !current.reflectionSubmitted,
+                reflectionSubmittedAt: !current.reflectionSubmitted
+                    ? DateTime.now()
+                    : null,
+                clearReflectionSubmittedAt: current.reflectionSubmitted,
+              )
+            : current.copyWith(
+                guidanceSubmitted: !current.guidanceSubmitted,
+                guidanceSubmittedAt: !current.guidanceSubmitted
+                    ? DateTime.now()
+                    : null,
+                clearGuidanceSubmittedAt: current.guidanceSubmitted,
+              ),
+      );
+      await context.read<AccidentService>().updateRecord(
+        updated,
+        editorUid: auth.firebaseUser?.uid ?? '',
+        editorName: auth.currentUser?.name ?? '',
+        editorEmail: auth.currentUser?.email ?? '',
+      );
+      setState(() => _record = updated);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('提出状況の更新に失敗しました: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSavingSubmission = false);
+    }
+  }
+
   /// 個別事故速報PDFを生成する(印刷・ダウンロード共通)。
   Future<List<int>?> _buildPdfBytes() async {
     setState(() => _isGeneratingPdf = true);
@@ -262,6 +312,14 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
             _record,
             driverNames,
           );
+        case _LegacyPdfKind.reflection:
+          return await ReflectionGuidancePdfGenerator.generateReflection(
+            _record,
+          );
+        case _LegacyPdfKind.guidance:
+          return await ReflectionGuidancePdfGenerator.generateGuidance(
+            _record,
+          );
       }
     } catch (e) {
       if (mounted) {
@@ -287,6 +345,10 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
         return 'トラブル発生連絡_乗務員展開用_$suffix.pdf';
       case _LegacyPdfKind.signSheet:
         return '周知確認サイン簿_$suffix.pdf';
+      case _LegacyPdfKind.reflection:
+        return '反省文_$suffix.pdf';
+      case _LegacyPdfKind.guidance:
+        return '指導書_$suffix.pdf';
     }
   }
 
@@ -423,6 +485,34 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
                 title: '事故・トラブル周知確認サイン簿',
                 subtitle: '乗務員マスタ連動・署名欄付き',
                 kind: _LegacyPdfKind.signSheet,
+              ),
+              const SizedBox(height: 16),
+              const Divider(height: 1),
+              const SizedBox(height: 12),
+              const Text(
+                '有責事故 当事者提出用(白紙様式)',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                'どちらを提出させるかは内容により後日判断するため、両方出力できます。',
+                style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 10),
+              _legacyPdfTile(
+                icon: Icons.edit_note_rounded,
+                color: const Color(0xFF6D4C41),
+                title: '反省文',
+                subtitle: '白紙様式・手書き記入欄',
+                kind: _LegacyPdfKind.reflection,
+              ),
+              const SizedBox(height: 10),
+              _legacyPdfTile(
+                icon: Icons.menu_book_rounded,
+                color: const Color(0xFF6D4C41),
+                title: '指導書',
+                subtitle: '白紙様式・手書き記入欄',
+                kind: _LegacyPdfKind.guidance,
               ),
             ],
           ),
@@ -631,6 +721,10 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
               const SizedBox(height: 16),
               _buildCauseAnalysisSection(canEdit),
               const SizedBox(height: 16),
+              if (r.responsibility == Responsibility.atFault) ...[
+                _buildSubmissionSection(canEdit),
+                const SizedBox(height: 16),
+              ],
               _buildFollowUpSection(canEdit),
               const SizedBox(height: 16),
               _buildEditHistorySection(r),
@@ -1033,6 +1127,142 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// 反省文・指導書の提出状況セクション(有責事故のみ表示)。
+  /// どちらを提出させるかは事故内容により管理者が後日判断するため、
+  /// 2項目を独立したチェックとして管理する。
+  Widget _buildSubmissionSection(bool canEdit) {
+    final s = _record.submission;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.fact_check_rounded,
+                size: 18,
+                color: AppColors.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              const Text(
+                '反省文・指導書の提出状況',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              ),
+              if (_isSavingSubmission) ...[
+                const SizedBox(width: 10),
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ],
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text(
+              '有責事故のため、当事者には「反省文」または「指導書」のいずれかを'
+              '提出してもらいます(どちらにするかは内容により後日判断)。'
+              '提出を確認したらチェックしてください。',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _submissionTile(
+            icon: Icons.edit_note_rounded,
+            label: '反省文',
+            submitted: s.reflectionSubmitted,
+            submittedAt: s.reflectionSubmittedAt,
+            canEdit: canEdit,
+            onTap: () => _toggleSubmission(isReflection: true),
+          ),
+          const SizedBox(height: 10),
+          _submissionTile(
+            icon: Icons.menu_book_rounded,
+            label: '指導書',
+            submitted: s.guidanceSubmitted,
+            submittedAt: s.guidanceSubmittedAt,
+            canEdit: canEdit,
+            onTap: () => _toggleSubmission(isReflection: false),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _submissionTile({
+    required IconData icon,
+    required String label,
+    required bool submitted,
+    required DateTime? submittedAt,
+    required bool canEdit,
+    required VoidCallback onTap,
+  }) {
+    final color = submitted ? AppColors.success : AppColors.textSecondary;
+    return InkWell(
+      onTap: (canEdit && !_isSavingSubmission) ? onTap : null,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: submitted
+              ? AppColors.success.withValues(alpha: 0.08)
+              : AppColors.background,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: submitted
+                ? AppColors.success.withValues(alpha: 0.3)
+                : Colors.transparent,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    submitted
+                        ? '提出済み'
+                            '${submittedAt != null ? '（${DateFormat('yyyy/MM/dd HH:mm').format(submittedAt)}確認）' : ''}'
+                        : '未提出',
+                    style: TextStyle(fontSize: 12, color: color),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              submitted
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+              color: color,
+              size: 26,
+            ),
+          ],
+        ),
       ),
     );
   }

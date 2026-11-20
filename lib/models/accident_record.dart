@@ -235,6 +235,67 @@ class FollowUpRecord {
   }
 }
 
+/// 反省文・指導書の提出状況。
+/// 有責事故の場合、当事者に「反省文」または「指導書」のいずれかを
+/// 提出してもらう運用のため、両方を個別にチェックできるようにする
+/// (どちらを提出させるかは事故内容により管理者が後日判断するため)。
+class SubmissionStatus {
+  final bool reflectionSubmitted; // 反省文 提出済みか
+  final DateTime? reflectionSubmittedAt; // 反省文 提出確認日
+  final bool guidanceSubmitted; // 指導書 提出済みか
+  final DateTime? guidanceSubmittedAt; // 指導書 提出確認日
+
+  const SubmissionStatus({
+    this.reflectionSubmitted = false,
+    this.reflectionSubmittedAt,
+    this.guidanceSubmitted = false,
+    this.guidanceSubmittedAt,
+  });
+
+  bool get isEmpty => !reflectionSubmitted && !guidanceSubmitted;
+
+  Map<String, dynamic> toMap() => {
+    'reflectionSubmitted': reflectionSubmitted,
+    'reflectionSubmittedAt': reflectionSubmittedAt?.toIso8601String(),
+    'guidanceSubmitted': guidanceSubmitted,
+    'guidanceSubmittedAt': guidanceSubmittedAt?.toIso8601String(),
+  };
+
+  factory SubmissionStatus.fromMap(Map<dynamic, dynamic>? map) {
+    if (map == null) return const SubmissionStatus();
+    return SubmissionStatus(
+      reflectionSubmitted: map['reflectionSubmitted'] as bool? ?? false,
+      reflectionSubmittedAt: map['reflectionSubmittedAt'] != null
+          ? DateTime.tryParse(map['reflectionSubmittedAt'] as String)
+          : null,
+      guidanceSubmitted: map['guidanceSubmitted'] as bool? ?? false,
+      guidanceSubmittedAt: map['guidanceSubmittedAt'] != null
+          ? DateTime.tryParse(map['guidanceSubmittedAt'] as String)
+          : null,
+    );
+  }
+
+  SubmissionStatus copyWith({
+    bool? reflectionSubmitted,
+    DateTime? reflectionSubmittedAt,
+    bool clearReflectionSubmittedAt = false,
+    bool? guidanceSubmitted,
+    DateTime? guidanceSubmittedAt,
+    bool clearGuidanceSubmittedAt = false,
+  }) {
+    return SubmissionStatus(
+      reflectionSubmitted: reflectionSubmitted ?? this.reflectionSubmitted,
+      reflectionSubmittedAt: clearReflectionSubmittedAt
+          ? null
+          : (reflectionSubmittedAt ?? this.reflectionSubmittedAt),
+      guidanceSubmitted: guidanceSubmitted ?? this.guidanceSubmitted,
+      guidanceSubmittedAt: clearGuidanceSubmittedAt
+          ? null
+          : (guidanceSubmittedAt ?? this.guidanceSubmittedAt),
+    );
+  }
+}
+
 /// 事故記録メインエンティティ
 class AccidentRecord {
   final String id;
@@ -272,6 +333,7 @@ class AccidentRecord {
   final String description; // 発生内容
   final CauseAnalysis causeAnalysis; // なぜなぜ分析＋真因
   final FollowUpRecord followUp; // 事故後対応の実績（課長面談・班ミーティング）
+  final SubmissionStatus submission; // 反省文・指導書の提出状況
   final RecordStatus status; // 進捗ステータス
   final List<String> photoUrls; // 現場写真
   final bool isMigrated; // Excel移行データかどうか
@@ -303,6 +365,7 @@ class AccidentRecord {
     this.description = '',
     CauseAnalysis? causeAnalysis,
     FollowUpRecord? followUp,
+    SubmissionStatus? submission,
     this.status = RecordStatus.reported,
     this.photoUrls = const [],
     this.isMigrated = false,
@@ -315,6 +378,7 @@ class AccidentRecord {
        involvedPersons = involvedPersons ?? const [],
        causeAnalysis = causeAnalysis ?? const CauseAnalysis(),
        followUp = followUp ?? const FollowUpRecord(),
+       submission = submission ?? const SubmissionStatus(),
        createdAt = createdAt ?? DateTime.now(),
        updatedAt = updatedAt ?? DateTime.now();
 
@@ -362,6 +426,7 @@ class AccidentRecord {
     'description': description,
     'causeAnalysis': causeAnalysis.toMap(),
     'followUp': followUp.toMap(),
+    'submission': submission.toMap(),
     'status': status.name,
     'photoUrls': photoUrls,
     'isMigrated': isMigrated,
@@ -437,6 +502,7 @@ class AccidentRecord {
       description: normalizeHalfWidthKana(map['description'] as String? ?? ''),
       causeAnalysis: CauseAnalysis.fromMap(map['causeAnalysis'] as Map?),
       followUp: FollowUpRecord.fromMap(map['followUp'] as Map?),
+      submission: SubmissionStatus.fromMap(map['submission'] as Map?),
       // 旧バージョンに存在した「承認済み(approved)」は現バージョンの
       // enumから削除したため、該当データは分析完了済みとして扱う。
       status: RecordStatus.values.firstWhere(
@@ -514,6 +580,7 @@ class AccidentRecord {
     String? description,
     CauseAnalysis? causeAnalysis,
     FollowUpRecord? followUp,
+    SubmissionStatus? submission,
     RecordStatus? status,
     List<String>? photoUrls,
     bool? isMigrated,
@@ -547,6 +614,7 @@ class AccidentRecord {
       description: description ?? this.description,
       causeAnalysis: causeAnalysis ?? this.causeAnalysis,
       followUp: followUp ?? this.followUp,
+      submission: submission ?? this.submission,
       status: status ?? this.status,
       photoUrls: photoUrls ?? this.photoUrls,
       isMigrated: isMigrated ?? this.isMigrated,

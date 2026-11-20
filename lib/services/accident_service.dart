@@ -250,6 +250,7 @@ class AccidentService extends ChangeNotifier {
       description: r.description,
       causeAnalysis: r.causeAnalysis,
       followUp: r.followUp,
+      submission: r.submission,
       status: r.status,
       photoUrls: r.photoUrls,
       isMigrated: r.isMigrated,
