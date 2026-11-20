@@ -334,6 +334,10 @@ class AccidentRecord {
   final CauseAnalysis causeAnalysis; // なぜなぜ分析＋真因
   final FollowUpRecord followUp; // 事故後対応の実績（課長面談・班ミーティング）
   final SubmissionStatus submission; // 反省文・指導書の提出状況
+  // 速報メールの送信回数・最終送信日時。0件(null)の場合は未送信。
+  // 1回以上送信済みの状態で再送信すると「差し替え(訂正版)」として扱う。
+  final int emailSentCount;
+  final DateTime? emailLastSentAt;
   final RecordStatus status; // 進捗ステータス
   final List<String> photoUrls; // 現場写真
   final bool isMigrated; // Excel移行データかどうか
@@ -366,6 +370,8 @@ class AccidentRecord {
     CauseAnalysis? causeAnalysis,
     FollowUpRecord? followUp,
     SubmissionStatus? submission,
+    this.emailSentCount = 0,
+    this.emailLastSentAt,
     this.status = RecordStatus.reported,
     this.photoUrls = const [],
     this.isMigrated = false,
@@ -381,6 +387,9 @@ class AccidentRecord {
        submission = submission ?? const SubmissionStatus(),
        createdAt = createdAt ?? DateTime.now(),
        updatedAt = updatedAt ?? DateTime.now();
+
+  /// 速報メールを一度でも送信済みか(差し替え=訂正版再送信の判定に使用)。
+  bool get hasSentEmail => emailSentCount > 0;
 
   /// 日本の運送業でよく使われる4月始まり年度を算出
   static int calcFiscalYear(DateTime date) {
@@ -427,6 +436,8 @@ class AccidentRecord {
     'causeAnalysis': causeAnalysis.toMap(),
     'followUp': followUp.toMap(),
     'submission': submission.toMap(),
+    'emailSentCount': emailSentCount,
+    'emailLastSentAt': emailLastSentAt?.toIso8601String(),
     'status': status.name,
     'photoUrls': photoUrls,
     'isMigrated': isMigrated,
@@ -503,6 +514,10 @@ class AccidentRecord {
       causeAnalysis: CauseAnalysis.fromMap(map['causeAnalysis'] as Map?),
       followUp: FollowUpRecord.fromMap(map['followUp'] as Map?),
       submission: SubmissionStatus.fromMap(map['submission'] as Map?),
+      emailSentCount: (map['emailSentCount'] as num?)?.toInt() ?? 0,
+      emailLastSentAt: map['emailLastSentAt'] != null
+          ? DateTime.tryParse(map['emailLastSentAt'] as String)
+          : null,
       // 旧バージョンに存在した「承認済み(approved)」は現バージョンの
       // enumから削除したため、該当データは分析完了済みとして扱う。
       status: RecordStatus.values.firstWhere(
@@ -581,6 +596,9 @@ class AccidentRecord {
     CauseAnalysis? causeAnalysis,
     FollowUpRecord? followUp,
     SubmissionStatus? submission,
+    int? emailSentCount,
+    DateTime? emailLastSentAt,
+    bool clearEmailLastSentAt = false,
     RecordStatus? status,
     List<String>? photoUrls,
     bool? isMigrated,
@@ -615,6 +633,10 @@ class AccidentRecord {
       causeAnalysis: causeAnalysis ?? this.causeAnalysis,
       followUp: followUp ?? this.followUp,
       submission: submission ?? this.submission,
+      emailSentCount: emailSentCount ?? this.emailSentCount,
+      emailLastSentAt: clearEmailLastSentAt
+          ? null
+          : (emailLastSentAt ?? this.emailLastSentAt),
       status: status ?? this.status,
       photoUrls: photoUrls ?? this.photoUrls,
       isMigrated: isMigrated ?? this.isMigrated,

@@ -9,11 +9,13 @@ import '../models/accident_master.dart';
 import '../models/accident_record.dart';
 import '../models/app_user.dart';
 import '../models/edit_log.dart';
+import '../models/email_recipient.dart';
 import '../services/accident_pdf_generator.dart';
 import '../services/accident_service.dart';
 import '../services/ai_analysis_service.dart';
 import '../services/auth_service.dart';
 import '../services/driver_master_service.dart';
+import '../services/incident_email_service.dart';
 import '../services/incident_notice_pdf_generator.dart';
 import '../services/reflection_guidance_pdf_generator.dart';
 import '../services/settings_service.dart';
@@ -38,6 +40,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
   late AccidentRecord _record;
   bool _isGenerating = false;
   final _aiService = AiAnalysisService();
+  final _incidentEmailService = IncidentEmailService();
 
   final _why1Ctrl = TextEditingController();
   final _why2Ctrl = TextEditingController();
@@ -52,6 +55,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
   bool _isSavingFollowUp = false;
   bool _isGeneratingPdf = false;
   bool _isSavingSubmission = false;
+  bool _isSendingEmail = false;
 
   @override
   void initState() {
@@ -317,9 +321,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
             _record,
           );
         case _LegacyPdfKind.guidance:
-          return await ReflectionGuidancePdfGenerator.generateGuidance(
-            _record,
-          );
+          return await ReflectionGuidancePdfGenerator.generateGuidance(_record);
       }
     } catch (e) {
       if (mounted) {
@@ -358,7 +360,10 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
       // ここで最新の乗務員マスタを確実に取得してから件数を判定する。
       await context.read<DriverMasterService>().loadDrivers();
       if (!mounted) return;
-      final hasDrivers = context.read<DriverMasterService>().allDriverNames.isNotEmpty;
+      final hasDrivers = context
+          .read<DriverMasterService>()
+          .allDriverNames
+          .isNotEmpty;
       if (!hasDrivers) {
         final proceed = await _confirmEmptyDriverMaster();
         if (proceed != true) return;
@@ -378,7 +383,10 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
     if (kind == _LegacyPdfKind.signSheet) {
       await context.read<DriverMasterService>().loadDrivers();
       if (!mounted) return;
-      final hasDrivers = context.read<DriverMasterService>().allDriverNames.isNotEmpty;
+      final hasDrivers = context
+          .read<DriverMasterService>()
+          .allDriverNames
+          .isNotEmpty;
       if (!hasDrivers) {
         final proceed = await _confirmEmptyDriverMaster();
         if (proceed != true) return;
@@ -388,7 +396,10 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
     if (bytes == null) return;
     final pdfBytes = Uint8List.fromList(bytes);
     try {
-      await Printing.sharePdf(bytes: pdfBytes, filename: _legacyPdfFilename(kind));
+      await Printing.sharePdf(
+        bytes: pdfBytes,
+        filename: _legacyPdfFilename(kind),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -421,6 +432,285 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
             onPressed: () => Navigator.pop(context, true),
             child: const Text('このまま出力する'),
           ),
+        ],
+      ),
+    );
+  }
+
+  /// 速報メールの送信ボタンを押した際の確認ダイアログを開く。
+  /// 入力内容・宛先・添付ファイルを確認してもらってから送信する(確認後送信方式)。
+  /// 一度でも送信済みの場合は「差し替え(訂正版)」として自動的に件名・本文に
+  /// 「訂正版」が付記される。
+  Future<void> _openSendEmailDialog() async {
+    final settings = context.read<SettingsService>();
+    await settings.load();
+    if (!mounted) return;
+    final recipients = settings.emailRecipients;
+    if (recipients.isEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('送信先が未設定です'),
+          content: const Text(
+            '速報メールの送信先が1件も登録されていません。\n'
+            '「設定」→「速報メール送信先」から登録してください。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('閉じる'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    final isCorrection = _record.hasSentEmail;
+    final auth = context.read<AuthService>();
+    final senderName =
+        auth.currentUser?.name ?? context.read<SettingsService>().userName;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(isCorrection ? '速報メールを再送信（訂正版）' : '速報メールを送信'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (isCorrection)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.warning.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Text(
+                    'この事故は送信済みです。件名・本文に「訂正版」と'
+                    '自動で付記したうえで再送信します。',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              Text(
+                '件名プレビュー',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${isCorrection ? '【訂正版】' : ''}【事故速報】'
+                '${_record.no != null ? 'No.${_record.no}' : '(未採番)'} '
+                '${_record.location.isEmpty ? '(場所未記入)' : _record.location}'
+                '（${_record.accidentType.label}）',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                '送信先（${recipients.length}件）',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              for (final r in recipients)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Text(
+                    r.name.isEmpty ? r.email : '${r.name}（${r.email}）',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+              const SizedBox(height: 14),
+              const Text(
+                '添付ファイル（5点）',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                '・事故速報PDF\n'
+                '・トラブル受付書（管理者用）\n'
+                '・トラブル発生連絡（乗務員展開用）\n'
+                '・反省文（白紙様式）\n'
+                '・指導書（白紙様式）',
+                style: TextStyle(fontSize: 13, height: 1.5),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                '※反省文・指導書はどちらを提出させるか内容により後日判断するため、'
+                '常に両方を添付します。',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('キャンセル'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(isCorrection ? '訂正版を送信する' : '送信する'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+    await _sendIncidentEmail(
+      recipients: recipients,
+      isCorrection: isCorrection,
+      senderName: senderName,
+    );
+  }
+
+  /// 速報メールを実際に送信する。
+  /// 送信成功後は事故記録の送信回数・最終送信日時を更新して保存する
+  /// (次回以降の送信が自動的に「差し替え(訂正版)」と判定されるようにするため)。
+  Future<void> _sendIncidentEmail({
+    required List<EmailRecipient> recipients,
+    required bool isCorrection,
+    required String senderName,
+  }) async {
+    final auth = context.read<AuthService>();
+    final accidentService = context.read<AccidentService>();
+    setState(() => _isSendingEmail = true);
+    try {
+      await _incidentEmailService.sendIncidentNotice(
+        record: _record,
+        recipients: recipients,
+        isCorrection: isCorrection,
+        senderName: senderName,
+      );
+      final updated = _record.copyWith(
+        emailSentCount: _record.emailSentCount + 1,
+        emailLastSentAt: DateTime.now(),
+      );
+      await accidentService.updateRecord(
+        updated,
+        editorUid: auth.firebaseUser?.uid ?? '',
+        editorName: auth.currentUser?.name ?? senderName,
+        editorEmail: auth.currentUser?.email ?? '',
+      );
+      setState(() => _record = updated);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(isCorrection ? '訂正版の速報メールを送信しました' : '速報メールを送信しました'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('メール送信に失敗しました: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSendingEmail = false);
+    }
+  }
+
+  /// 速報メールの送信状況セクション(ヘッダーカードの直下に表示)。
+  Widget _buildEmailSection(bool canEdit) {
+    final r = _record;
+    final sent = r.hasSentEmail;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.mark_email_read_rounded,
+                size: 18,
+                color: sent ? AppColors.success : AppColors.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              const Text(
+                '速報メール送信',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            sent
+                ? '送信済み（${r.emailSentCount}回）'
+                      '${r.emailLastSentAt != null ? '　最終送信: ${DateFormat('yyyy/MM/dd HH:mm').format(r.emailLastSentAt!)}' : ''}'
+                : '未送信です。内容を確認のうえ送信してください。',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: sent ? AppColors.success : AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (canEdit)
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _isSendingEmail ? null : _openSendEmailDialog,
+                icon: _isSendingEmail
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Icon(
+                        sent ? Icons.send_rounded : Icons.send_rounded,
+                        size: 18,
+                      ),
+                label: Text(
+                  _isSendingEmail
+                      ? '送信中...'
+                      : (sent ? '訂正版を再送信する' : '速報メールを送信する'),
+                ),
+                style: sent
+                    ? ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.warning,
+                      )
+                    : null,
+              ),
+            )
+          else
+            const Text(
+              '※閲覧権限のため送信できません。',
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
         ],
       ),
     );
@@ -551,11 +841,17 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
               ),
               title: Text(
                 title,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
               ),
               subtitle: Text(
                 subtitle,
-                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textSecondary,
+                ),
               ),
               onTap: () {
                 Navigator.pop(context);
@@ -717,6 +1013,8 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
             children: [
               _buildHeaderCard(r, dateStr),
               const SizedBox(height: 16),
+              _buildEmailSection(canEdit),
+              const SizedBox(height: 16),
               _buildInfoSection(r),
               const SizedBox(height: 16),
               _buildCauseAnalysisSection(canEdit),
@@ -842,10 +1140,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
       if (r.detailCategory.isNotEmpty) ('詳細区分', r.detailCategory),
       if (r.partsCause != null) ('発生要因', r.partsCause!.label),
       if (r.receivedAt != null)
-        (
-          '受付日時',
-          DateFormat('yyyy年MM月dd日 HH:mm').format(r.receivedAt!),
-        ),
+        ('受付日時', DateFormat('yyyy年MM月dd日 HH:mm').format(r.receivedAt!)),
       if (r.vehicleNumber.isNotEmpty) ('車番', r.vehicleNumber),
       if (r.weather != Weather.unknown) ('天気', r.weather.label),
       ('相手方/荷主', r.counterparty.isEmpty ? '-' : r.counterparty),
@@ -1247,7 +1542,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
                   Text(
                     submitted
                         ? '提出済み'
-                            '${submittedAt != null ? '（${DateFormat('yyyy/MM/dd HH:mm').format(submittedAt)}確認）' : ''}'
+                              '${submittedAt != null ? '（${DateFormat('yyyy/MM/dd HH:mm').format(submittedAt)}確認）' : ''}'
                         : '未提出',
                     style: TextStyle(fontSize: 12, color: color),
                   ),
