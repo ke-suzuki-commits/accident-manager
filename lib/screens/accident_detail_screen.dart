@@ -536,7 +536,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
                 ),
               const SizedBox(height: 14),
               const Text(
-                '添付ファイル（5点）',
+                '添付ファイル（6点）',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
@@ -548,6 +548,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
                 '・事故速報PDF\n'
                 '・トラブル受付書（管理者用）\n'
                 '・トラブル発生連絡（乗務員展開用）\n'
+                '・周知確認サイン簿\n'
                 '・反省文（白紙様式）\n'
                 '・指導書（白紙様式）',
                 style: TextStyle(fontSize: 13, height: 1.5),
@@ -595,6 +596,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
   }) async {
     final auth = context.read<AuthService>();
     final accidentService = context.read<AccidentService>();
+    final driverNames = context.read<DriverMasterService>().allDriverNames;
     setState(() => _isSendingEmail = true);
     try {
       await _incidentEmailService.sendIncidentNotice(
@@ -602,6 +604,7 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
         recipients: recipients,
         isCorrection: isCorrection,
         senderName: senderName,
+        driverNames: driverNames,
       );
       final updated = _record.copyWith(
         emailSentCount: _record.emailSentCount + 1,

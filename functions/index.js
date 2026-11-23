@@ -126,7 +126,8 @@ exports.sendIncidentNotice = onCall(
         "",
         "詳細は添付のPDFをご確認ください。",
         "（添付：事故速報、トラブル・クレーム受付書（管理者用）、" +
-          "【安全周知】トラブル発生連絡（乗務員展開用）、反省文（白紙）、指導書（白紙））",
+          "【安全周知】トラブル発生連絡（乗務員展開用）、周知確認サイン簿、" +
+          "反省文（白紙）、指導書（白紙））",
         "",
         "※反省文・指導書のどちらを提出させるかは、内容確認後に改めて判断してください。",
         "",
@@ -144,8 +145,11 @@ exports.sendIncidentNotice = onCall(
         },
       });
 
+      // ---- メール送信 ----
+      // ここで失敗した場合のみ「メール送信に失敗しました」をクライアントに返す。
+      let info;
       try {
-        const info = await transporter.sendMail({
+        info = await transporter.sendMail({
           from: `"株式会社アイデックス 事故管理システム" <${gmailUser.value()}>`,
           to: toAddresses.join(","),
           subject,
@@ -159,8 +163,18 @@ exports.sendIncidentNotice = onCall(
           accidentNo,
           isCorrection,
         });
+      } catch (error) {
+        logger.error("速報メール送信失敗", {error: String(error)});
+        throw new HttpsError(
+            "internal",
+            `メール送信に失敗しました: ${error.message || error}`,
+        );
+      }
 
-        // 送信履歴をFirestoreに追記(改ざん防止のため追記専用コレクション)。
+      // ---- 送信履歴の記録(改ざん防止のため追記専用コレクション) ----
+      // メール自体は既に送信済みのため、ここで失敗してもクライアントには
+      // 成功として返す(履歴記録の失敗で「送信失敗」と誤解されないようにする)。
+      try {
         await db.collection("accident_email_logs").add({
           accident_no: accidentNo,
           accident_location: accidentLocation,
@@ -171,18 +185,16 @@ exports.sendIncidentNotice = onCall(
           sent_at: admin.firestore.FieldValue.serverTimestamp(),
           message_id: info.messageId || null,
         });
-
-        return {
-          success: true,
-          messageId: info.messageId || null,
-          recipientCount: toAddresses.length,
-        };
-      } catch (error) {
-        logger.error("速報メール送信失敗", {error: String(error)});
-        throw new HttpsError(
-            "internal",
-            `メール送信に失敗しました: ${error.message || error}`,
-        );
+      } catch (logError) {
+        logger.error("速報メール送信履歴の記録に失敗(メール自体は送信済み)", {
+          error: String(logError),
+        });
       }
+
+      return {
+        success: true,
+        messageId: info.messageId || null,
+        recipientCount: toAddresses.length,
+      };
     },
 );

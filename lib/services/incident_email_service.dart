@@ -11,11 +11,12 @@ import 'reflection_guidance_pdf_generator.dart';
 
 /// 速報メール自動送信サービス。
 ///
-/// Flutter側で以下5種類のPDFを生成し、Firebase Cloud Functions
+/// Flutter側で以下6種類のPDFを生成し、Firebase Cloud Functions
 /// (sendIncidentNotice)にBase64で渡してGoogle Workspace SMTP経由で
 /// メール送信する。
 ///   ①事故速報PDF　②管理者用受付書　③乗務員展開用連絡
-///   ④反省文(白紙)　⑤指導書(白紙)
+///   ④周知確認サイン簿(乗務員マスタ登録者の署名欄)
+///   ⑤反省文(白紙)　⑥指導書(白紙)
 ///
 /// 反省文・指導書は、有責事故の当事者にどちらを提出させるかを
 /// 事故内容により管理者が後日判断するため、常に両方を添付する。
@@ -36,20 +37,26 @@ class IncidentEmailService {
   /// [recipients] 送信先一覧(1件以上必須)。
   /// [isCorrection] 差し替え(訂正版)再送信かどうか。
   /// [senderName] 送信操作を行った担当者名(本文署名用)。
+  /// [driverNames] 乗務員マスタ登録者の氏名一覧(周知確認サイン簿の署名欄に使用)。
   Future<void> sendIncidentNotice({
     required AccidentRecord record,
     required List<EmailRecipient> recipients,
     required bool isCorrection,
     required String senderName,
+    required List<String> driverNames,
   }) async {
     if (recipients.isEmpty) {
       throw StateError('送信先が1件も設定されていません。設定画面で登録してください。');
     }
 
-    // ---- PDF 5種を生成 ----
+    // ---- PDF 6種を生成 ----
     final briefBytes = await AccidentPdfGenerator.generate(record);
     final adminBytes = await IncidentNoticePdfGenerator.generateAdmin(record);
     final driverBytes = await IncidentNoticePdfGenerator.generateDriver(record);
+    final signSheetBytes = await IncidentNoticePdfGenerator.generateSignSheet(
+      record,
+      driverNames,
+    );
     final reflectionBytes =
         await ReflectionGuidancePdfGenerator.generateReflection(record);
     final guidanceBytes = await ReflectionGuidancePdfGenerator.generateGuidance(
@@ -64,6 +71,7 @@ class IncidentEmailService {
       _attachment('事故速報_$suffix.pdf', briefBytes),
       _attachment('トラブル受付書_管理者用_$suffix.pdf', adminBytes),
       _attachment('トラブル発生連絡_乗務員展開用_$suffix.pdf', driverBytes),
+      _attachment('周知確認サイン簿_$suffix.pdf', signSheetBytes),
       _attachment('反省文_$suffix.pdf', reflectionBytes),
       _attachment('指導書_$suffix.pdf', guidanceBytes),
     ];
