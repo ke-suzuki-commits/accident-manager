@@ -2,7 +2,7 @@
   "name": "functions",
   "description": "Cloud Functions for 事故管理アプリ(IDEX) - 速報メール自動送信",
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "main": "index.js",
   "scripts": {
