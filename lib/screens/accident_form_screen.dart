@@ -7,6 +7,7 @@ import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/kana_normalize.dart';
 import '../utils/number_parse.dart';
+import 'accident_detail_screen.dart';
 
 class AccidentFormScreen extends StatefulWidget {
   final AccidentRecord? existing;
@@ -245,16 +246,28 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
         editorName: editorName,
         editorEmail: editorEmail,
       );
-    } else {
-      await service.addRecord(
-        record,
-        editorUid: editorUid,
-        editorName: editorName,
-        editorEmail: editorEmail,
-      );
+      if (mounted) Navigator.pop(context, record);
+      return;
     }
 
-    if (mounted) Navigator.pop(context, record);
+    await service.addRecord(
+      record,
+      editorUid: editorUid,
+      editorName: editorName,
+      editorEmail: editorEmail,
+    );
+
+    if (!mounted) return;
+    // 新規登録時は一覧に戻さず、そのまま事故詳細画面へ遷移して
+    // 入力内容を確認したうえで速報メールを送信できるようにする
+    // (確認ダイアログを自動表示)。
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            AccidentDetailScreen(record: record, autoOpenEmailDialog: true),
+      ),
+    );
   }
 
   /// 現在の発生区分に応じて、詳細区分の入力値(固定選択 or 自由入力)を返す。
@@ -294,7 +307,10 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
                   const Text(
                     '※受付日時: 管理者・事務員が事故・トラブルの報告を受けた日時'
                     '（発生日時とは別に記録されます。任意項目）',
-                    style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   _dropdownField<OfficeDept>(
@@ -392,14 +408,18 @@ class _AccidentFormScreenState extends State<AccidentFormScreen> {
                   _textField(
                     _compensationCtrl,
                     '賠償金額（支払金額）',
-                    keyboardType: TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     isNumeric: true,
                   ),
                   const SizedBox(height: 12),
                   _textField(
                     _processingCostCtrl,
                     '事故処理諸費用',
-                    keyboardType: TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     isNumeric: true,
                   ),
                   const SizedBox(height: 12),

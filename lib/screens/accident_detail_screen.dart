@@ -30,7 +30,16 @@ enum _LegacyPdfKind { admin, driver, signSheet, reflection, guidance }
 
 class AccidentDetailScreen extends StatefulWidget {
   final AccidentRecord record;
-  const AccidentDetailScreen({super.key, required this.record});
+
+  /// 新規登録直後にこの画面を開いた場合にtrue。
+  /// trueの場合、画面表示と同時に速報メール送信の確認ダイアログを自動的に開く。
+  final bool autoOpenEmailDialog;
+
+  const AccidentDetailScreen({
+    super.key,
+    required this.record,
+    this.autoOpenEmailDialog = false,
+  });
 
   @override
   State<AccidentDetailScreen> createState() => _AccidentDetailScreenState();
@@ -66,6 +75,11 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
     // 設定画面を未訪問でも最新状態を取得できるようここで読み込んでおく。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<DriverMasterService>().loadDrivers();
+      // 新規登録直後にこの画面を開いた場合、入力内容を確認してもらった
+      // うえでそのまま速報メールを送信できるよう、確認ダイアログを自動表示する。
+      if (widget.autoOpenEmailDialog) {
+        _openSendEmailDialog();
+      }
     });
   }
 
