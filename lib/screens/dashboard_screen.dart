@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:provider/provider.dart';
@@ -24,39 +22,37 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   int? _selectedYear;
 
-  // ---- 現在日時表示(1分ごとに自動更新) ----
-  late DateTime _now;
-  Timer? _clockTimer;
   static const _weekdayLabels = ['月', '火', '水', '木', '金', '土', '日'];
 
-  @override
-  void initState() {
-    super.initState();
-    _now = DateTime.now();
-    // 次の分の0秒ちょうどに最初の更新を合わせ、以後は1分ごとに更新する。
-    final secondsToNextMinute = 60 - _now.second;
-    _clockTimer = Timer(Duration(seconds: secondsToNextMinute), () {
-      if (!mounted) return;
-      setState(() => _now = DateTime.now());
-      _clockTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-        if (!mounted) return;
-        setState(() => _now = DateTime.now());
-      });
-    });
+  /// 「2026年10月6日(火)16:18時点」形式の文字列を組み立てる。
+  String _formatLastUpdatedLabel(DateTime dt) {
+    final weekday = _weekdayLabels[dt.weekday - 1];
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '${dt.year}年${dt.month}月${dt.day}日($weekday) $hh:$mm時点';
   }
 
-  @override
-  void dispose() {
-    _clockTimer?.cancel();
-    super.dispose();
-  }
-
-  /// 「2026年10月6日(火)16:18現在」形式の文字列を組み立てる。
-  String get _currentDateTimeLabel {
-    final weekday = _weekdayLabels[_now.weekday - 1];
-    final hh = _now.hour.toString().padLeft(2, '0');
-    final mm = _now.minute.toString().padLeft(2, '0');
-    return '${_now.year}年${_now.month}月${_now.day}日($weekday) $hh:$mm現在';
+  /// 上部カード(自社事故・庸車事故・自社事故目標)の数字が最後に変更された
+  /// 日時を算出する。自社事故・庸車事故は集計対象の事故記録(countable)の
+  /// updatedAtの最大値、自社事故目標はAccidentTarget.updatedAtを比較し、
+  /// もっとも新しい日時を採用する。
+  DateTime? _latestStatCardUpdate(
+    AccidentService service,
+    AccidentTarget? companyTarget,
+    int fiscalYear,
+  ) {
+    DateTime? latest;
+    for (final r in service.countableByFiscalYear(fiscalYear)) {
+      if (latest == null || r.updatedAt.isAfter(latest)) {
+        latest = r.updatedAt;
+      }
+    }
+    final targetUpdatedAt = companyTarget?.updatedAt;
+    if (targetUpdatedAt != null &&
+        (latest == null || targetUpdatedAt.isAfter(latest))) {
+      latest = targetUpdatedAt;
+    }
+    return latest;
   }
 
   @override
@@ -96,6 +92,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
             .companyTarget(selectedYear);
 
         final isDesktop = MediaQuery.of(context).size.width >= 900;
+        final latestStatUpdate = _latestStatCardUpdate(
+          service,
+          companyTarget,
+          selectedYear,
+        );
 
         return RefreshIndicator(
           onRefresh: service.loadRecords,
@@ -107,7 +108,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildCurrentDateTime(),
+                  _buildLastUpdatedLabel(latestStatUpdate),
                   const SizedBox(height: 10),
                   _buildYearSelector(years, currentYear, selectedYear),
                   const SizedBox(height: 16),
@@ -436,17 +437,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   /// 現在の年月日・曜日・時刻を表示する(1分ごとに自動更新)。
   /// 例: 「2026年10月6日(火) 16:18現在」
-  Widget _buildCurrentDateTime() {
+  /// 上部カード(自社事故・庸車事故・自社事故目標)の数字が最後に
+  /// 変更された日時を表示する。対象データが1件も無い場合は非表示にする。
+  Widget _buildLastUpdatedLabel(DateTime? latestUpdate) {
+    if (latestUpdate == null) return const SizedBox.shrink();
     return Row(
       children: [
         const Icon(
-          Icons.access_time_rounded,
+          Icons.update_rounded,
           size: 15,
           color: AppColors.textSecondary,
         ),
         const SizedBox(width: 5),
         Text(
-          _currentDateTimeLabel,
+          _formatLastUpdatedLabel(latestUpdate),
           style: const TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
@@ -655,11 +659,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       child: Row(
         children: [
-          Icon(
-            Icons.visibility_outlined,
-            size: 20,
-            color: AppColors.warning,
-          ),
+          Icon(Icons.visibility_outlined, size: 20, color: AppColors.warning),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
