@@ -7,6 +7,44 @@ import 'insight_engine.dart';
 /// PDF分析レポートの対象モード。
 enum ReportMode { month, fiscalYear }
 
+/// 発生者別・事故別の費用明細1件分(個人の賞与評価等、人事目的での利用を想定)。
+///
+/// 【個人情報保護】氏名・社員番号等の個人を特定できる情報を含むため、
+/// 常習者分析([RepeatOffender])と同様にAIには渡さず、PDF内の単純な
+/// 一覧表としてのみ使用する。
+///
+/// 【金額の按分方針】1件の事故に発生者が複数名登録されている場合
+/// (例:複数人の連携ミス)、賠償金額・事故処理諸費用は按分せず、
+/// 発生者それぞれに事故全体の金額をそのまま計上する(常習者分析が
+/// 「件数」を発生者ごとに重複計上する方針と考え方を揃えるため)。
+/// そのため、本リストの金額を単純合計しても事故全体の実支出額とは
+/// 一致しない場合がある点に注意。
+class PersonAccidentCostEntry {
+  final String name; // 氏名
+  final PersonRole role; // 役職/立場
+  final String employeeNumber; // 社員番号
+  final int? accidentNo; // 事故No.(集計対象=有責のみのため通常は値あり)
+  final DateTime occurredAt; // 発生日時
+  final AccidentType accidentType; // 発生区分
+  final OfficeDept office; // 発生部署
+  final double compensationAmount; // 賠償金額(事故単位、按分なし)
+  final double processingCost; // 事故処理諸費用(事故単位、按分なし)
+
+  const PersonAccidentCostEntry({
+    required this.name,
+    required this.role,
+    required this.employeeNumber,
+    required this.accidentNo,
+    required this.occurredAt,
+    required this.accidentType,
+    required this.office,
+    required this.compensationAmount,
+    required this.processingCost,
+  });
+
+  double get totalCost => compensationAmount + processingCost;
+}
+
 /// PDF分析レポート1件分を生成するために必要な、集計済みの統計データ一式。
 ///
 /// 【重要】個人情報保護の観点から、氏名・社員番号等の個人を特定できる情報は
@@ -55,6 +93,10 @@ class ReportData {
   // ---- 常習者分析(氏名を含む。AIには渡さずPDF内の単純表としてのみ使用) ----
   final List<RepeatOffender> repeatOffenders;
 
+  // ---- 個人別事故・費用一覧(氏名を含む。賞与評価目的。AIには渡さない) ----
+  // 対象期間内の事故・発生者単位の明細(発生日時が新しい順)。
+  final List<PersonAccidentCostEntry> personCostEntries;
+
   const ReportData({
     required this.mode,
     required this.fiscalYear,
@@ -77,6 +119,7 @@ class ReportData {
     required this.targetProgressFraction,
     required this.ruleBasedInsights,
     required this.repeatOffenders,
+    required this.personCostEntries,
   });
 
   bool get isMonthMode => mode == ReportMode.month;
@@ -285,6 +328,32 @@ class ReportDataBuilder {
     // 常習者分析(全期間累計。既存のrepeatOffenders()をそのまま利用)。
     final repeatOffenders = accidentService.repeatOffenders();
 
+    // 個人別事故・費用一覧(対象期間の有責記録から、発生者ごとに明細を展開)。
+    // 氏名・社員番号がいずれも空の発生者は個人特定ができないため除外する
+    // (常習者分析と同じ方針)。
+    final personCostEntries = <PersonAccidentCostEntry>[];
+    for (final r in targetRecords) {
+      for (final p in r.involvedPersons) {
+        final name = p.name.trim();
+        final empNo = p.employeeNumber.trim();
+        if (name.isEmpty && empNo.isEmpty) continue;
+        personCostEntries.add(
+          PersonAccidentCostEntry(
+            name: name,
+            role: p.role,
+            employeeNumber: empNo,
+            accidentNo: r.no,
+            occurredAt: r.occurredAt,
+            accidentType: r.accidentType,
+            office: r.office,
+            compensationAmount: r.compensationAmount,
+            processingCost: r.processingCost,
+          ),
+        );
+      }
+    }
+    personCostEntries.sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
+
     return ReportData(
       mode: mode,
       fiscalYear: fiscalYear,
@@ -307,6 +376,7 @@ class ReportDataBuilder {
       targetProgressFraction: targetProgressFraction,
       ruleBasedInsights: ruleBasedInsights,
       repeatOffenders: repeatOffenders,
+      personCostEntries: personCostEntries,
     );
   }
 
