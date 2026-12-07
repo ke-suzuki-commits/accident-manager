@@ -1,3 +1,6 @@
+# 機密情報ファイル(絶対にコミットしない)
+docs/SECRETS_DO_NOT_COMMIT.md
+
 # Miscellaneous
 *.class
 *.log
