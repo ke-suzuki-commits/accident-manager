@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:pdf/pdf.dart';
@@ -8,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../models/accident_master.dart';
 import '../models/accident_record.dart';
 import 'package:intl/intl.dart';
+import '../services/accident_cost_csv_generator.dart';
 import '../services/accident_service.dart';
 import '../services/accident_target_service.dart';
 import '../services/insight_engine.dart';
@@ -39,6 +41,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   // 両操作を行えるようにするため保持する)。
   Uint8List? _lastPdfBytes;
   String? _lastPdfFilename;
+
+  // ---- 事故費用明細CSV出力(賞与査定用。PDFとは別ボタン)関連の状態 ----
+  bool _isGeneratingCsv = false;
 
   @override
   Widget build(BuildContext context) {
@@ -74,6 +79,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 _buildYearMultiSelect(years),
                 const SizedBox(height: 24),
                 _buildReportExportSection(service, years),
+                const SizedBox(height: 16),
+                _buildCostCsvExportSection(service, years),
                 const SizedBox(height: 24),
                 _sectionTitle('AIによる傾向分析'),
                 const SizedBox(height: 12),
@@ -250,6 +257,270 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         ],
       ),
     );
+  }
+
+  /// 事故費用明細CSV出力(賞与査定用)。
+  /// 【対象】A3分析レポート(PDF)とは完全に分離した、個人の賞与査定の
+  /// 実務担当者向け機能。氏名・発生日時・事故費用・事故内容の4項目のみの
+  /// シンプルなCSVを出力する(2026-12 啓太さん指示によりPDFから分離)。
+  Widget _buildCostCsvExportSection(AccidentService service, List<int> years) {
+    _reportFiscalYear ??= years.isNotEmpty
+        ? years.first
+        : AccidentRecord.calcFiscalYear(DateTime.now());
+    final availableYears = years.isNotEmpty ? years : [_reportFiscalYear!];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.table_chart_rounded,
+                color: AppColors.warning,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                '事故費用明細CSV出力(賞与査定用)',
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            '発生者ごとに「氏名・発生日時・事故費用・事故内容」のみをCSV出力します。'
+            '賞与査定等の人事目的でのご利用を想定しており、PDFレポートとは別に出力されます。'
+            '氏名を含むファイルのため、取扱いにご注意ください。',
+            style: TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _costCsvModeToggle(),
+              if (_reportMode == ReportMode.fiscalYear)
+                _costCsvYearDropdown(availableYears)
+              else
+                _costCsvMonthYearDropdown(availableYears),
+              _costCsvGenerateButton(service),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _costCsvModeToggle() {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _costCsvModeButton('年度', ReportMode.fiscalYear),
+          _costCsvModeButton('単月', ReportMode.month),
+        ],
+      ),
+    );
+  }
+
+  Widget _costCsvModeButton(String label, ReportMode mode) {
+    final selected = _reportMode == mode;
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => setState(() => _reportMode = mode),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.warning : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? Colors.white : AppColors.textPrimary,
+            fontWeight: FontWeight.bold,
+            fontSize: 12.5,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _costCsvYearDropdown(List<int> years) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: DropdownButton<int>(
+        value: _reportFiscalYear,
+        underline: const SizedBox(),
+        style: const TextStyle(
+          color: AppColors.textPrimary,
+          fontWeight: FontWeight.bold,
+          fontSize: 13,
+        ),
+        items: [
+          for (final y in years)
+            DropdownMenuItem(value: y, child: Text('$y年度')),
+        ],
+        onChanged: (v) => setState(() => _reportFiscalYear = v),
+      ),
+    );
+  }
+
+  Widget _costCsvMonthYearDropdown(List<int> years) {
+    const fiscalMonthOrder = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3];
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: AppColors.background,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: DropdownButton<int>(
+            value: _reportFiscalYear,
+            underline: const SizedBox(),
+            style: const TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            ),
+            items: [
+              for (final y in years)
+                DropdownMenuItem(value: y, child: Text('$y年度')),
+            ],
+            onChanged: (v) => setState(() => _reportFiscalYear = v),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: AppColors.background,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: DropdownButton<int>(
+            value: _reportMonth,
+            underline: const SizedBox(),
+            style: const TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            ),
+            items: [
+              for (final m in fiscalMonthOrder)
+                DropdownMenuItem(value: m, child: Text('$m月')),
+            ],
+            onChanged: (v) => setState(() => _reportMonth = v!),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _costCsvGenerateButton(AccidentService service) {
+    return ElevatedButton.icon(
+      onPressed: _isGeneratingCsv ? null : () => _generateCostCsv(service),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppColors.warning,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      icon: _isGeneratingCsv
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
+            )
+          : const Icon(Icons.file_download_rounded, size: 18),
+      label: Text(
+        _isGeneratingCsv ? '出力中...' : 'CSVを出力',
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+      ),
+    );
+  }
+
+  /// 事故費用明細CSVを生成し、ファイルとして保存する。
+  /// (Web版・Android版ともに`file_picker`の`saveFile`を使用。Web版は
+  ///  ブラウザのダウンロードとして、Android版はネイティブの保存ダイアログ
+  ///  として動作する。)
+  Future<void> _generateCostCsv(AccidentService service) async {
+    final targetService = context.read<AccidentTargetService>();
+    setState(() => _isGeneratingCsv = true);
+    try {
+      // 【注記】ReportDataBuilder.build()はAI(Gemini)呼び出しを含まない
+      // (呼び出し元が別途`ReportAiService`を呼ぶ設計)。CSV出力ではAI提案が
+      // 不要なため、PDF用と同じbuild()をそのまま使ってpersonCostEntriesの
+      // みを取り出せばよい。内部の集計処理はO(n)で軽量。
+      final data = ReportDataBuilder.build(
+        accidentService: service,
+        targetService: targetService,
+        mode: _reportMode,
+        fiscalYear: _reportFiscalYear!,
+        month: _reportMode == ReportMode.month ? _reportMonth : null,
+      );
+      final csvBytes = AccidentCostCsvGenerator.generate(data.personCostEntries);
+      final filename = '事故費用明細_${data.periodLabel}.csv';
+
+      await FilePicker.platform.saveFile(
+        fileName: filename,
+        bytes: Uint8List.fromList(csvBytes),
+        type: FileType.custom,
+        allowedExtensions: ['csv'],
+      );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '$filename を出力しました(${data.personCostEntries.length}件)',
+            ),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('CSVの出力に失敗しました: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isGeneratingCsv = false);
+    }
   }
 
   Widget _reportModeToggle() {

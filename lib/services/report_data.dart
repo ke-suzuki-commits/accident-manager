@@ -8,9 +8,11 @@ import 'insight_engine.dart';
 enum ReportMode { month, fiscalYear }
 
 /// 発生者別・事故別の費用明細1件分(個人の賞与評価等、人事目的での利用を想定)。
+/// PDF分析レポートには含めず、[AccidentCostCsvGenerator]によるCSV出力
+/// (事故費用明細)でのみ使用する。
 ///
 /// 【個人情報保護】氏名・社員番号等の個人を特定できる情報を含むため、
-/// 常習者分析([RepeatOffender])と同様にAIには渡さず、PDF内の単純な
+/// 常習者分析([RepeatOffender])と同様にAIには渡さず、CSV内の単純な
 /// 一覧表としてのみ使用する。
 ///
 /// 【金額の按分方針】1件の事故に発生者が複数名登録されている場合
@@ -25,8 +27,7 @@ class PersonAccidentCostEntry {
   final String employeeNumber; // 社員番号
   final int? accidentNo; // 事故No.(集計対象=有責のみのため通常は値あり)
   final DateTime occurredAt; // 発生日時
-  final AccidentType accidentType; // 発生区分
-  final OfficeDept office; // 発生部署
+  final String description; // 発生内容(事故の詳細説明。賞与査定用CSVで使用)
   final double compensationAmount; // 賠償金額(事故単位、按分なし)
   final double processingCost; // 事故処理諸費用(事故単位、按分なし)
 
@@ -36,8 +37,7 @@ class PersonAccidentCostEntry {
     required this.employeeNumber,
     required this.accidentNo,
     required this.occurredAt,
-    required this.accidentType,
-    required this.office,
+    required this.description,
     required this.compensationAmount,
     required this.processingCost,
   });
@@ -344,8 +344,7 @@ class ReportDataBuilder {
             employeeNumber: empNo,
             accidentNo: r.no,
             occurredAt: r.occurredAt,
-            accidentType: r.accidentType,
-            office: r.office,
+            description: r.description,
             compensationAmount: r.compensationAmount,
             processingCost: r.processingCost,
           ),

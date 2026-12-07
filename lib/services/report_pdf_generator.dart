@@ -1,9 +1,7 @@
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import '../models/accident_master.dart' show PersonRole;
 import 'insight_engine.dart';
 import 'report_ai_service.dart';
 import 'report_data.dart';
@@ -15,12 +13,10 @@ import 'report_data.dart';
 /// 2ページ目: 詳細分析(月別推移※年度モードのみ・前年同月/前年度比較・
 ///            自社/庸車比較・部品事故要因・常習者分析)
 /// 3ページ目: AIによる分析・事故削減への取組み提案
-/// 4ページ目: 個人別事故・費用一覧(賞与評価用。誰がどの事故をいつ発生させ、
-///            賠償金額・事故処理諸費用がいくらかを一覧化。件数が多い場合は
-///            複数ページにまたがる)
 ///
-/// 【個人情報の扱い】常習者分析・個人別事故費用一覧の氏名表示のみPDFに
-/// 含める(AIには渡さない)。
+/// 【個人情報の扱い】常習者分析の氏名表示のみPDFに含める(AIには渡さない)。
+/// 個人別の事故費用明細(賞与査定用)はCSVとして別途出力する
+/// (AccidentCostCsvGenerator参照)。
 class ReportPdfGenerator {
   // ブランドカラー(app_theme.dartのAppColorsに準拠)。
   static const _primary = PdfColor.fromInt(0xFF00BFA5);
@@ -60,7 +56,6 @@ class ReportPdfGenerator {
     doc.addPage(_buildSummaryPage(data));
     doc.addPage(_buildDetailPage(data));
     doc.addPage(_buildAiPage(data, aiSuggestion));
-    doc.addPage(_buildPersonCostPage(data));
 
     return doc.save();
   }
@@ -75,7 +70,7 @@ class ReportPdfGenerator {
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            _reportHeader(data, pageTitle: 'サマリー(1/4)'),
+            _reportHeader(data, pageTitle: 'サマリー(1/3)'),
             pw.SizedBox(height: 14),
             _metricCardsRow(data),
             pw.SizedBox(height: 16),
@@ -326,7 +321,7 @@ class ReportPdfGenerator {
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            _reportHeader(data, pageTitle: '詳細分析(2/4)'),
+            _reportHeader(data, pageTitle: '詳細分析(2/3)'),
             pw.SizedBox(height: 14),
             pw.Expanded(
               child: pw.Row(
@@ -591,7 +586,7 @@ class ReportPdfGenerator {
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            _reportHeader(data, pageTitle: 'AIによる分析・提案(3/4)'),
+            _reportHeader(data, pageTitle: 'AIによる分析・提案(3/3)'),
             pw.SizedBox(height: 14),
             pw.Expanded(
               child: pw.Row(
@@ -802,236 +797,6 @@ class ReportPdfGenerator {
     );
   }
 
-  // ==================== 4ページ目: 個人別事故・費用一覧(賞与評価用) ====================
-
-  /// 氏名ごとの件数・費用合計(総コストの多い順)。
-  static List<_PersonCostSummary> _summarizePersonCost(
-    List<PersonAccidentCostEntry> entries,
-  ) {
-    final grouped = <String, List<PersonAccidentCostEntry>>{};
-    for (final e in entries) {
-      final key = e.name.isNotEmpty ? 'name:${e.name}' : 'emp:${e.employeeNumber}';
-      grouped.putIfAbsent(key, () => []).add(e);
-    }
-    final result = <_PersonCostSummary>[];
-    grouped.forEach((key, list) {
-      final latest = list.reduce(
-        (a, b) => a.occurredAt.isAfter(b.occurredAt) ? a : b,
-      );
-      final totalComp = list.fold(0.0, (s, e) => s + e.compensationAmount);
-      final totalProc = list.fold(0.0, (s, e) => s + e.processingCost);
-      result.add(
-        _PersonCostSummary(
-          name: latest.name.isEmpty ? '(氏名未入力)' : latest.name,
-          role: latest.role,
-          count: list.length,
-          totalCompensation: totalComp,
-          totalProcessingCost: totalProc,
-        ),
-      );
-    });
-    result.sort((a, b) => b.totalCost.compareTo(a.totalCost));
-    return result;
-  }
-
-  static pw.Page _buildPersonCostPage(ReportData data) {
-    final entries = data.personCostEntries;
-    final summaries = _summarizePersonCost(entries);
-    final totalAll = entries.fold(0.0, (s, e) => s + e.totalCost);
-
-    return pw.MultiPage(
-      pageFormat: PdfPageFormat.a3.landscape,
-      margin: const pw.EdgeInsets.fromLTRB(28, 24, 28, 20),
-      header: (context) => pw.Padding(
-        padding: const pw.EdgeInsets.only(bottom: 14),
-        child: _reportHeader(data, pageTitle: '個人別事故・費用一覧(4/4)'),
-      ),
-      footer: (context) => _reportFooter(data),
-      build: (context) => [
-        pw.Container(
-          width: double.infinity,
-          padding: const pw.EdgeInsets.all(10),
-          margin: const pw.EdgeInsets.only(bottom: 12),
-          decoration: pw.BoxDecoration(
-            color: PdfColor.fromInt(_lightenColor(_warning)),
-            borderRadius: pw.BorderRadius.circular(8),
-            border: pw.Border.all(color: _warning, width: 0.6),
-          ),
-          child: pw.Text(
-            '※本ページは個人の賞与評価等の人事目的での利用を想定しています。取扱いにご注意ください。'
-            '1件の事故に発生者が複数名いる場合、金額は按分せず各人に事故全体の金額をそのまま計上しています'
-            '(合計金額は実際の支出総額と一致しない場合があります)。',
-            style: pw.TextStyle(
-              fontSize: 8.5,
-              color: _textPrimary,
-              lineSpacing: 1.3,
-            ),
-          ),
-        ),
-        ..._personSummaryBlock(summaries, totalAll),
-        pw.SizedBox(height: 14),
-        ..._personDetailBlock(data, entries),
-      ],
-    );
-  }
-
-  // 【重要】pw.MultiPage は、build() が返すリストの「直接の要素」が
-  // SpanningWidget(pw.Table等)である場合にのみページをまたいだ自動分割を行う。
-  // 以前はこの Table を pw.Container でラップしていたため、Container 自体は
-  // SpanningWidget ではなく「1ページに丸ごと収める対象」として扱われ、
-  // 年度モードのように明細行数が多い場合、1ページ分の巨大なレイアウト計算が
-  // 同期的に走って画面が固まり、最終的にページ高さ超過の例外になっていた。
-  // この対策として、タイトル文言とテーブル本体を分離し、テーブルは
-  // Containerでラップせず直接リストの要素として返す(自動ページ分割を有効化)。
-  // あわせてヘッダー行に repeat: true を付け、2ページ目以降も見出しが
-  // 表示されるようにする。
-
-  /// 氏名別の件数・費用合計テーブル(総コストの多い順)。
-  static List<pw.Widget> _personSummaryBlock(
-    List<_PersonCostSummary> summaries,
-    double totalAll,
-  ) {
-    return [
-      pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: [
-          pw.Text(
-            '発生者別 事故件数・費用合計(対象期間累計・総コストの多い順)',
-            style: pw.TextStyle(
-              fontSize: 11,
-              fontWeight: pw.FontWeight.bold,
-              color: _textPrimary,
-            ),
-          ),
-          pw.Text(
-            '対象期間 合計被害額: ¥${_fmtNum(totalAll)}',
-            style: pw.TextStyle(
-              fontSize: 10,
-              fontWeight: pw.FontWeight.bold,
-              color: _secondary,
-            ),
-          ),
-        ],
-      ),
-      pw.SizedBox(height: 8),
-      if (summaries.isEmpty)
-        pw.Text(
-          '対象期間内に発生者が登録された事故(有責)はありません',
-          style: pw.TextStyle(fontSize: 9, color: _textSecondary),
-        )
-      else
-        pw.Table(
-          border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.4),
-          columnWidths: const {
-            0: pw.FlexColumnWidth(2),
-            1: pw.FlexColumnWidth(1.4),
-            2: pw.FlexColumnWidth(1),
-            3: pw.FlexColumnWidth(1.6),
-            4: pw.FlexColumnWidth(1.6),
-            5: pw.FlexColumnWidth(1.6),
-          },
-          children: [
-            pw.TableRow(
-              repeat: true,
-              decoration: pw.BoxDecoration(color: _background),
-              children: [
-                _tableHeaderCell('氏名'),
-                _tableHeaderCell('役職/立場'),
-                _tableHeaderCell('件数'),
-                _tableHeaderCell('賠償金額 合計'),
-                _tableHeaderCell('処理費用 合計'),
-                _tableHeaderCell('総コスト 合計'),
-              ],
-            ),
-            for (final s in summaries)
-              pw.TableRow(
-                children: [
-                  _tableCell(s.name),
-                  _tableCell(s.role.label),
-                  _tableCell('${s.count}件'),
-                  _tableCell('¥${_fmtNum(s.totalCompensation)}'),
-                  _tableCell('¥${_fmtNum(s.totalProcessingCost)}'),
-                  _tableCell(
-                    '¥${_fmtNum(s.totalCost)}',
-                    bold: true,
-                    color: _danger,
-                  ),
-                ],
-              ),
-          ],
-        ),
-    ];
-  }
-
-  /// 事故別・発生者別の明細テーブル(発生日時が新しい順)。
-  static List<pw.Widget> _personDetailBlock(
-    ReportData data,
-    List<PersonAccidentCostEntry> entries,
-  ) {
-    final dateFmt = DateFormat('yyyy/MM/dd');
-    return [
-      pw.Text(
-        '事故別 明細一覧(対象期間・発生日が新しい順・全${entries.length}件)',
-        style: pw.TextStyle(
-          fontSize: 11,
-          fontWeight: pw.FontWeight.bold,
-          color: _textPrimary,
-        ),
-      ),
-      pw.SizedBox(height: 8),
-      if (entries.isEmpty)
-        pw.Text(
-          '対象期間内に発生者が登録された事故(有責)はありません',
-          style: pw.TextStyle(fontSize: 9, color: _textSecondary),
-        )
-      else
-        pw.Table(
-          border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.4),
-          columnWidths: const {
-            0: pw.FlexColumnWidth(0.9),
-            1: pw.FlexColumnWidth(1.1),
-            2: pw.FlexColumnWidth(1.5),
-            3: pw.FlexColumnWidth(1.2),
-            4: pw.FlexColumnWidth(1.3),
-            5: pw.FlexColumnWidth(1.2),
-            6: pw.FlexColumnWidth(1.6),
-            7: pw.FlexColumnWidth(1.6),
-            8: pw.FlexColumnWidth(1.6),
-          },
-          children: [
-            pw.TableRow(
-              repeat: true,
-              decoration: pw.BoxDecoration(color: _background),
-              children: [
-                _tableHeaderCell('事故No.'),
-                _tableHeaderCell('発生日'),
-                _tableHeaderCell('氏名'),
-                _tableHeaderCell('役職/立場'),
-                _tableHeaderCell('発生区分'),
-                _tableHeaderCell('発生部署'),
-                _tableHeaderCell('賠償金額'),
-                _tableHeaderCell('処理費用'),
-                _tableHeaderCell('合計'),
-              ],
-            ),
-            for (final e in entries)
-              pw.TableRow(
-                children: [
-                  _tableCell(e.accidentNo != null ? 'No.${e.accidentNo}' : '―'),
-                  _tableCell(dateFmt.format(e.occurredAt)),
-                  _tableCell(e.name.isEmpty ? '(氏名未入力)' : e.name),
-                  _tableCell(e.role.label),
-                  _tableCell(e.accidentType.label),
-                  _tableCell(e.office.label),
-                  _tableCell('¥${_fmtNum(e.compensationAmount)}'),
-                  _tableCell('¥${_fmtNum(e.processingCost)}'),
-                  _tableCell('¥${_fmtNum(e.totalCost)}', bold: true),
-                ],
-              ),
-          ],
-        ),
-    ];
-  }
 
   // ==================== 共通ヘッダー・フッター ====================
 
@@ -1125,21 +890,3 @@ class ReportPdfGenerator {
   }
 }
 
-/// 氏名別の事故件数・費用合計の集計結果1件分(4ページ目・発生者別サマリー用)。
-class _PersonCostSummary {
-  final String name;
-  final PersonRole role;
-  final int count;
-  final double totalCompensation;
-  final double totalProcessingCost;
-
-  const _PersonCostSummary({
-    required this.name,
-    required this.role,
-    required this.count,
-    required this.totalCompensation,
-    required this.totalProcessingCost,
-  });
-
-  double get totalCost => totalCompensation + totalProcessingCost;
-}
