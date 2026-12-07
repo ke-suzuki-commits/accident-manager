@@ -524,18 +524,29 @@ ls -la build/app/outputs/flutter-apk/app-release.apk
 
 ## 11. 機密情報の取り扱いについて(本資料に含めていない情報)
 
-セキュリティ上の理由から、以下の機密情報は本資料に記載していません。
-引き継ぎ時に必要であれば、プロジェクト管理者(鈴木様)または既存のセッション環境内
-(環境変数・アップロード済みファイル)から別途確認してください。
+セキュリティ上の理由から、以下の機密情報は**本資料(HANDOVER.md)には記載していません**。
 
 - Cloudflare APIトークンの実際の値
 - Android署名鍵(`release-key.jks`)のストアパスワード・キーパスワード
-  (`android/key.properties`に設定済み。ファイル自体は既存のため再生成不要)
-- Firebase Admin SDKのサービスアカウント鍵(`/opt/flutter/firebase-admin-sdk.json`)
-- Gmail SMTP用アプリパスワード(Firebase Secret Manager `GMAIL_APP_PASSWORD`に設定済み)
+- Firebase Admin SDKのサービスアカウント鍵
+- Gmail SMTP用アプリパスワード(Firebase Secret Manager `GMAIL_APP_PASSWORD`)
 - GitHub認証トークン(`setup_github_environment`ツールで都度取得する想定)
 
-これらは**コード中に直書きしない**という方針を厳守してきました。今後も同様にしてください。
+**上記のうち、サンドボックス環境から実際に取得できた値は、別ファイル
+`docs/SECRETS_DO_NOT_COMMIT.md` にまとめて記載しています。**
+このファイルは`.gitignore`に登録されており、GitHubリポジトリには一切pushされません
+(ProjectBackupのtar.gzバックアップにのみ含まれます)。新担当エージェントは、
+サンドボックスを引き継いだ際にこのファイルをまず確認してください。
+
+ただし、以下の2点は**サンドボックス環境からは取得できませんでした**。
+`docs/SECRETS_DO_NOT_COMMIT.md`内に、取得できなかった理由と鈴木様への確認・
+再発行依頼の具体的な手順を記載していますので、必要になった時点でご確認ください。
+- Firebase Admin SDKの真のサービスアカウント鍵(`/opt/flutter/firebase-admin-sdk.json`は
+  実際には`google-services.json`相当の情報のみで、秘密鍵を含んでいませんでした)
+- Gmail SMTPアプリパスワードの実値(Secret Managerに格納済みだが、サンドボックスに
+  `gcloud`CLI等の読み出し手段がない)
+
+これらの機密情報は**コード中に直書きしない**という方針を厳守してきました。今後も同様にしてください。
 
 ---
 
