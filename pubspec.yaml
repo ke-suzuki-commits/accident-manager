@@ -74,6 +74,10 @@ dependencies:
   pdf: 3.11.3
   printing: 5.14.3
 
+  # Web版CSVダウンロード(Blob + <a download>実装用。file_picker 8.3.7の
+  # Web版はsaveFile()未実装のため、こちらを直接利用する)
+  web: 1.1.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

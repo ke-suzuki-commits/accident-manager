@@ -18,6 +18,7 @@ import '../services/report_data.dart';
 import '../services/report_pdf_generator.dart';
 import '../services/settings_service.dart';
 import '../services/team_master_service.dart';
+import '../services/web_download.dart';
 import '../theme/app_theme.dart';
 import '../widgets/accident_no_badge.dart';
 import 'accident_detail_screen.dart';
@@ -471,9 +472,13 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   /// 事故費用明細CSVを生成し、ファイルとして保存する。
-  /// (Web版・Android版ともに`file_picker`の`saveFile`を使用。Web版は
-  ///  ブラウザのダウンロードとして、Android版はネイティブの保存ダイアログ
-  ///  として動作する。)
+  ///
+  /// 【注記】file_picker 8.3.7のWeb実装には`saveFile()`が実装されておらず
+  /// (ファイル選択のpickFilesのみ対応)、呼び出すとUnimplementedErrorに
+  /// なる。そのためWeb環境ではBlob + `<a download>`要素による標準的な
+  /// ブラウザダウンロード(`web_download.dart`)を優先的に使用し、
+  /// Android/iOS等ではfile_pickerのネイティブ保存ダイアログにフォール
+  /// バックする。
   Future<void> _generateCostCsv(AccidentService service) async {
     final targetService = context.read<AccidentTargetService>();
     setState(() => _isGeneratingCsv = true);
@@ -492,12 +497,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       final csvBytes = AccidentCostCsvGenerator.generate(data.personCostEntries);
       final filename = '事故費用明細_${data.periodLabel}.csv';
 
-      await FilePicker.platform.saveFile(
-        fileName: filename,
-        bytes: Uint8List.fromList(csvBytes),
-        type: FileType.custom,
-        allowedExtensions: ['csv'],
-      );
+      // Web環境ならブラウザダウンロードで完結(true が返る)。
+      // 非Web環境(スタブはfalseを返す)の場合はfile_pickerで保存する。
+      final handledByWeb = downloadBytesAsFileWeb(csvBytes, filename);
+      if (!handledByWeb) {
+        await FilePicker.platform.saveFile(
+          fileName: filename,
+          bytes: Uint8List.fromList(csvBytes),
+          type: FileType.custom,
+          allowedExtensions: ['csv'],
+        );
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
