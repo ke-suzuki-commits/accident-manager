@@ -448,6 +448,45 @@ class PersonAccidentCostEntry {
 - 本プロジェクトの既存コード(`accident_service.dart`の`repeatOffenders()`等)はこの方針に
   従っている。新機能でも踏襲すること
 
+### 8.6.5 【修正済み・2026-12-07】A3分析レポートPDF、年度モードでの出力フリーズ
+
+**症状**: 傾向分析画面のA3分析レポートPDF出力で、単月モードは正常に出力されるが、
+年度モードで出力すると処理が固まって(フリーズして)出力が完了しない。
+
+**根本原因**: `report_pdf_generator.dart`の4ページ目「個人別事故・費用一覧」で、
+ページをまたいで自動分割できる`pw.Table`(`SpanningWidget`)を、`pw.Container`+
+`pw.Column`でラップしてしまっていた。`pdf`パッケージの`pw.MultiPage`は、
+`build()`が返すリストの**直接の要素**が`SpanningWidget`である場合にのみページ
+またぎの自動分割を行う。`Container`でラップすると外側は`SpanningWidget`では
+なくなるため、中の`Table`が何行あっても「1ページに丸ごと収めるべき単一ウィ
+ジェット」として扱われる。行数がページ高さを超えると、`pdf`パッケージ内部で
+事実上終わらない同期処理に陥り(検証では65行は0.1秒で成功、80行で
+`Future.timeout(10秒)`すら発火しないレベルで完全停止することを確認)、
+Dartのシングルスレッド実行モデル上、ブラウザ(Web版)がフリーズしたように
+見える状態になっていた。
+
+- 単月モード: 発生者別明細の件数が少なく、偶然この閾値以下だったため正常動作していた
+- 年度モード: 年度全体の有責事故×発生者数ぶん明細が展開され、閾値を超えてフリーズしていた
+
+**修正内容**: 4ページ目の発生者別サマリーテーブル・事故別明細テーブルの両方で、
+`Container`によるラップをやめ、`pw.Table`を`MultiPage.build()`が返す
+リストの直接の要素として配置するよう変更(`_personSummarySection`/
+`_personDetailSection`を`_personSummaryBlock`/`_personDetailBlock`
+という`List<pw.Widget>`を返す関数に変更し、呼び出し側で`...`でリストに
+展開)。あわせてヘッダー行に`repeat: true`を付与し、ページをまたいでも
+各ページに見出し行が表示されるようにした。
+
+**検証方法**: `/tmp`にスタンドアロンのDartプロジェクト(`pdf: 3.11.3`依存のみ)
+を作成し、修正前(Containerラップあり)と修正後(ラップなし)のテーブル生成を
+行数を変えて比較。修正前は80行で`.timeout(10秒)`を設定しても全く反応せず
+強制終了、修正後は3000行でも約4秒で正常完了することを確認した。
+
+**今後の注意点**: `pw.MultiPage`配下で`pw.Table`や`pw.Column`等の
+`SpanningWidget`を使う際は、**`Container`・`Padding`等で直接ラップしない**
+こと。装飾(背景色・枠線等)を付けたい場合は、`pw.Table`自体の`border`
+プロパティや`TableRow`の`decoration`で表現するか、どうしてもラップが
+必要な場合は件数上限のチェックを入れること。
+
 ### 8.7 flutter analyzeの既知の軽微な警告(対応不要、放置でよい)
 ```
 info • lib/screens/analytics_screen.dart:1447:9 • curly_braces_in_flow_control_structures

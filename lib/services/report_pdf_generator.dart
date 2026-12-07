@@ -868,180 +868,169 @@ class ReportPdfGenerator {
             ),
           ),
         ),
-        _personSummarySection(summaries, totalAll),
+        ..._personSummaryBlock(summaries, totalAll),
         pw.SizedBox(height: 14),
-        _personDetailSection(data, entries),
+        ..._personDetailBlock(data, entries),
       ],
     );
   }
 
+  // 【重要】pw.MultiPage は、build() が返すリストの「直接の要素」が
+  // SpanningWidget(pw.Table等)である場合にのみページをまたいだ自動分割を行う。
+  // 以前はこの Table を pw.Container でラップしていたため、Container 自体は
+  // SpanningWidget ではなく「1ページに丸ごと収める対象」として扱われ、
+  // 年度モードのように明細行数が多い場合、1ページ分の巨大なレイアウト計算が
+  // 同期的に走って画面が固まり、最終的にページ高さ超過の例外になっていた。
+  // この対策として、タイトル文言とテーブル本体を分離し、テーブルは
+  // Containerでラップせず直接リストの要素として返す(自動ページ分割を有効化)。
+  // あわせてヘッダー行に repeat: true を付け、2ページ目以降も見出しが
+  // 表示されるようにする。
+
   /// 氏名別の件数・費用合計テーブル(総コストの多い順)。
-  static pw.Widget _personSummarySection(
+  static List<pw.Widget> _personSummaryBlock(
     List<_PersonCostSummary> summaries,
     double totalAll,
   ) {
-    return pw.Container(
-      width: double.infinity,
-      padding: const pw.EdgeInsets.all(12),
-      decoration: pw.BoxDecoration(
-        color: PdfColors.white,
-        borderRadius: pw.BorderRadius.circular(10),
-        border: pw.Border.all(color: PdfColors.grey300, width: 0.5),
-      ),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              pw.Text(
-                '発生者別 事故件数・費用合計(対象期間累計・総コストの多い順)',
-                style: pw.TextStyle(
-                  fontSize: 11,
-                  fontWeight: pw.FontWeight.bold,
-                  color: _textPrimary,
-                ),
-              ),
-              pw.Text(
-                '対象期間 合計被害額: ¥${_fmtNum(totalAll)}',
-                style: pw.TextStyle(
-                  fontSize: 10,
-                  fontWeight: pw.FontWeight.bold,
-                  color: _secondary,
-                ),
-              ),
-            ],
-          ),
-          pw.SizedBox(height: 8),
-          if (summaries.isEmpty)
-            pw.Text(
-              '対象期間内に発生者が登録された事故(有責)はありません',
-              style: pw.TextStyle(fontSize: 9, color: _textSecondary),
-            )
-          else
-            pw.Table(
-              border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.4),
-              columnWidths: const {
-                0: pw.FlexColumnWidth(2),
-                1: pw.FlexColumnWidth(1.4),
-                2: pw.FlexColumnWidth(1),
-                3: pw.FlexColumnWidth(1.6),
-                4: pw.FlexColumnWidth(1.6),
-                5: pw.FlexColumnWidth(1.6),
-              },
-              children: [
-                pw.TableRow(
-                  decoration: pw.BoxDecoration(color: _background),
-                  children: [
-                    _tableHeaderCell('氏名'),
-                    _tableHeaderCell('役職/立場'),
-                    _tableHeaderCell('件数'),
-                    _tableHeaderCell('賠償金額 合計'),
-                    _tableHeaderCell('処理費用 合計'),
-                    _tableHeaderCell('総コスト 合計'),
-                  ],
-                ),
-                for (final s in summaries)
-                  pw.TableRow(
-                    children: [
-                      _tableCell(s.name),
-                      _tableCell(s.role.label),
-                      _tableCell('${s.count}件'),
-                      _tableCell('¥${_fmtNum(s.totalCompensation)}'),
-                      _tableCell('¥${_fmtNum(s.totalProcessingCost)}'),
-                      _tableCell(
-                        '¥${_fmtNum(s.totalCost)}',
-                        bold: true,
-                        color: _danger,
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// 事故別・発生者別の明細テーブル(発生日時が新しい順)。
-  static pw.Widget _personDetailSection(
-    ReportData data,
-    List<PersonAccidentCostEntry> entries,
-  ) {
-    final dateFmt = DateFormat('yyyy/MM/dd');
-    return pw.Container(
-      width: double.infinity,
-      padding: const pw.EdgeInsets.all(12),
-      decoration: pw.BoxDecoration(
-        color: PdfColors.white,
-        borderRadius: pw.BorderRadius.circular(10),
-        border: pw.Border.all(color: PdfColors.grey300, width: 0.5),
-      ),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
+    return [
+      pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
           pw.Text(
-            '事故別 明細一覧(対象期間・発生日が新しい順・全${entries.length}件)',
+            '発生者別 事故件数・費用合計(対象期間累計・総コストの多い順)',
             style: pw.TextStyle(
               fontSize: 11,
               fontWeight: pw.FontWeight.bold,
               color: _textPrimary,
             ),
           ),
-          pw.SizedBox(height: 8),
-          if (entries.isEmpty)
-            pw.Text(
-              '対象期間内に発生者が登録された事故(有責)はありません',
-              style: pw.TextStyle(fontSize: 9, color: _textSecondary),
-            )
-          else
-            pw.Table(
-              border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.4),
-              columnWidths: const {
-                0: pw.FlexColumnWidth(0.9),
-                1: pw.FlexColumnWidth(1.1),
-                2: pw.FlexColumnWidth(1.5),
-                3: pw.FlexColumnWidth(1.2),
-                4: pw.FlexColumnWidth(1.3),
-                5: pw.FlexColumnWidth(1.2),
-                6: pw.FlexColumnWidth(1.6),
-                7: pw.FlexColumnWidth(1.6),
-                8: pw.FlexColumnWidth(1.6),
-              },
-              children: [
-                pw.TableRow(
-                  decoration: pw.BoxDecoration(color: _background),
-                  children: [
-                    _tableHeaderCell('事故No.'),
-                    _tableHeaderCell('発生日'),
-                    _tableHeaderCell('氏名'),
-                    _tableHeaderCell('役職/立場'),
-                    _tableHeaderCell('発生区分'),
-                    _tableHeaderCell('発生部署'),
-                    _tableHeaderCell('賠償金額'),
-                    _tableHeaderCell('処理費用'),
-                    _tableHeaderCell('合計'),
-                  ],
-                ),
-                for (final e in entries)
-                  pw.TableRow(
-                    children: [
-                      _tableCell(e.accidentNo != null ? 'No.${e.accidentNo}' : '―'),
-                      _tableCell(dateFmt.format(e.occurredAt)),
-                      _tableCell(e.name.isEmpty ? '(氏名未入力)' : e.name),
-                      _tableCell(e.role.label),
-                      _tableCell(e.accidentType.label),
-                      _tableCell(e.office.label),
-                      _tableCell('¥${_fmtNum(e.compensationAmount)}'),
-                      _tableCell('¥${_fmtNum(e.processingCost)}'),
-                      _tableCell('¥${_fmtNum(e.totalCost)}', bold: true),
-                    ],
-                  ),
-              ],
+          pw.Text(
+            '対象期間 合計被害額: ¥${_fmtNum(totalAll)}',
+            style: pw.TextStyle(
+              fontSize: 10,
+              fontWeight: pw.FontWeight.bold,
+              color: _secondary,
             ),
+          ),
         ],
       ),
-    );
+      pw.SizedBox(height: 8),
+      if (summaries.isEmpty)
+        pw.Text(
+          '対象期間内に発生者が登録された事故(有責)はありません',
+          style: pw.TextStyle(fontSize: 9, color: _textSecondary),
+        )
+      else
+        pw.Table(
+          border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.4),
+          columnWidths: const {
+            0: pw.FlexColumnWidth(2),
+            1: pw.FlexColumnWidth(1.4),
+            2: pw.FlexColumnWidth(1),
+            3: pw.FlexColumnWidth(1.6),
+            4: pw.FlexColumnWidth(1.6),
+            5: pw.FlexColumnWidth(1.6),
+          },
+          children: [
+            pw.TableRow(
+              repeat: true,
+              decoration: pw.BoxDecoration(color: _background),
+              children: [
+                _tableHeaderCell('氏名'),
+                _tableHeaderCell('役職/立場'),
+                _tableHeaderCell('件数'),
+                _tableHeaderCell('賠償金額 合計'),
+                _tableHeaderCell('処理費用 合計'),
+                _tableHeaderCell('総コスト 合計'),
+              ],
+            ),
+            for (final s in summaries)
+              pw.TableRow(
+                children: [
+                  _tableCell(s.name),
+                  _tableCell(s.role.label),
+                  _tableCell('${s.count}件'),
+                  _tableCell('¥${_fmtNum(s.totalCompensation)}'),
+                  _tableCell('¥${_fmtNum(s.totalProcessingCost)}'),
+                  _tableCell(
+                    '¥${_fmtNum(s.totalCost)}',
+                    bold: true,
+                    color: _danger,
+                  ),
+                ],
+              ),
+          ],
+        ),
+    ];
+  }
+
+  /// 事故別・発生者別の明細テーブル(発生日時が新しい順)。
+  static List<pw.Widget> _personDetailBlock(
+    ReportData data,
+    List<PersonAccidentCostEntry> entries,
+  ) {
+    final dateFmt = DateFormat('yyyy/MM/dd');
+    return [
+      pw.Text(
+        '事故別 明細一覧(対象期間・発生日が新しい順・全${entries.length}件)',
+        style: pw.TextStyle(
+          fontSize: 11,
+          fontWeight: pw.FontWeight.bold,
+          color: _textPrimary,
+        ),
+      ),
+      pw.SizedBox(height: 8),
+      if (entries.isEmpty)
+        pw.Text(
+          '対象期間内に発生者が登録された事故(有責)はありません',
+          style: pw.TextStyle(fontSize: 9, color: _textSecondary),
+        )
+      else
+        pw.Table(
+          border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.4),
+          columnWidths: const {
+            0: pw.FlexColumnWidth(0.9),
+            1: pw.FlexColumnWidth(1.1),
+            2: pw.FlexColumnWidth(1.5),
+            3: pw.FlexColumnWidth(1.2),
+            4: pw.FlexColumnWidth(1.3),
+            5: pw.FlexColumnWidth(1.2),
+            6: pw.FlexColumnWidth(1.6),
+            7: pw.FlexColumnWidth(1.6),
+            8: pw.FlexColumnWidth(1.6),
+          },
+          children: [
+            pw.TableRow(
+              repeat: true,
+              decoration: pw.BoxDecoration(color: _background),
+              children: [
+                _tableHeaderCell('事故No.'),
+                _tableHeaderCell('発生日'),
+                _tableHeaderCell('氏名'),
+                _tableHeaderCell('役職/立場'),
+                _tableHeaderCell('発生区分'),
+                _tableHeaderCell('発生部署'),
+                _tableHeaderCell('賠償金額'),
+                _tableHeaderCell('処理費用'),
+                _tableHeaderCell('合計'),
+              ],
+            ),
+            for (final e in entries)
+              pw.TableRow(
+                children: [
+                  _tableCell(e.accidentNo != null ? 'No.${e.accidentNo}' : '―'),
+                  _tableCell(dateFmt.format(e.occurredAt)),
+                  _tableCell(e.name.isEmpty ? '(氏名未入力)' : e.name),
+                  _tableCell(e.role.label),
+                  _tableCell(e.accidentType.label),
+                  _tableCell(e.office.label),
+                  _tableCell('¥${_fmtNum(e.compensationAmount)}'),
+                  _tableCell('¥${_fmtNum(e.processingCost)}'),
+                  _tableCell('¥${_fmtNum(e.totalCost)}', bold: true),
+                ],
+              ),
+          ],
+        ),
+    ];
   }
 
   // ==================== 共通ヘッダー・フッター ====================
