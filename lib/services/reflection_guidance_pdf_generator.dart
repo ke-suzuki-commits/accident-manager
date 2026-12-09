@@ -17,11 +17,19 @@ import '../models/accident_record.dart';
 ///
 /// 実物サンプル(西川様提供の「反省文用紙.xlsx」「指導書.xls」)の
 /// 構成を踏襲している。
+///
+/// 【帳票管理】本様式は帳票管理対象書類のため、右上に改訂日を明記する。
+/// レイアウト変更・承認者(押印欄)の増減があった場合は、[_revisionDate]
+/// と[_approvalRow]の引数リストをあわせて更新すること(2026-12-09改訂)。
 class ReflectionGuidancePdfGenerator {
   static const _textPrimary = PdfColor.fromInt(0xFF1E1E2E);
   static const _textSecondary = PdfColor.fromInt(0xFF5B5E72);
   static const _borderGray = PdfColor.fromInt(0xFFBDBDBD);
   static const _borderDark = PdfColor.fromInt(0xFF3A3A4A);
+
+  /// 帳票管理用の改訂日表記(右上に印字)。レイアウトや押印欄の変更時は
+  /// この値を更新する。
+  static const _revisionDate = '最新改訂版2026年12月9日';
 
   static pw.Font? _regularFont;
   static pw.Font? _boldFont;
@@ -48,11 +56,21 @@ class ReflectionGuidancePdfGenerator {
     doc.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.fromLTRB(36, 30, 36, 30),
+        // 本文罫線欄の幅を広げるため左右マージンを縮小(36→22)。
+        margin: const pw.EdgeInsets.fromLTRB(22, 24, 22, 20),
         build: (context) {
           return pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
+              // 帳票管理用の改訂日(右上に明記)。
+              pw.Align(
+                alignment: pw.Alignment.topRight,
+                child: pw.Text(
+                  _revisionDate,
+                  style: pw.TextStyle(fontSize: 8.5, color: _textSecondary),
+                ),
+              ),
+              pw.SizedBox(height: 2),
               pw.Center(
                 child: pw.Text(
                   '反　省　文',
@@ -65,6 +83,7 @@ class ReflectionGuidancePdfGenerator {
                 ),
               ),
               pw.SizedBox(height: 14),
+              // 管理者押印欄: 押印スペースが狭かったため縦幅を拡大(32→54)。
               _approvalRow(const [
                 '鈴木社長',
                 '川瀬部長',
@@ -74,7 +93,7 @@ class ReflectionGuidancePdfGenerator {
                 '江村課長',
                 '鈴木課長',
                 '佐原課長',
-              ]),
+              ], sealHeight: 54),
               pw.SizedBox(height: 18),
               pw.Text(
                 '※　$occurredStr 発生の　納入異常・部品事故・四輪事故・交通事故・その他'
@@ -86,7 +105,8 @@ class ReflectionGuidancePdfGenerator {
                 ),
               ),
               pw.SizedBox(height: 10),
-              _ruledLines(count: 18),
+              // 本文罫線: 本数を増やし(18→24)、下部の余白を罫線欄に充てる。
+              _ruledLines(count: 24),
               pw.SizedBox(height: 14),
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -107,7 +127,7 @@ class ReflectionGuidancePdfGenerator {
                   ),
                 ],
               ),
-              pw.SizedBox(height: 16),
+              pw.SizedBox(height: 12),
               pw.Text(
                 '<記入要領>',
                 style: pw.TextStyle(
@@ -252,7 +272,8 @@ class ReflectionGuidancePdfGenerator {
   // ==================== 共通部品 ====================
 
   /// 承認印欄(役職名の見出し+押印ボックスを横並びで配置)。
-  static pw.Widget _approvalRow(List<String> roles) {
+  /// [sealHeight]: 押印スペースの縦幅(デフォルト32)。
+  static pw.Widget _approvalRow(List<String> roles, {double sealHeight = 32}) {
     final border = pw.TableBorder.all(color: _borderDark, width: 0.8);
     return pw.Table(
       border: border,
@@ -275,7 +296,7 @@ class ReflectionGuidancePdfGenerator {
         ),
         pw.TableRow(
           children: [
-            for (var i = 0; i < roles.length; i++) pw.Container(height: 32),
+            for (var i = 0; i < roles.length; i++) pw.Container(height: sealHeight),
           ],
         ),
       ],
