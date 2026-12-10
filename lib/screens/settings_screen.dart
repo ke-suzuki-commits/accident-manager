@@ -543,8 +543,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _showChangePasswordDialog(BuildContext context) async {
     final auth = context.read<AuthService>();
-    final ctrl = TextEditingController();
+    final currentCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
     bool isSubmitting = false;
+    bool obscureCurrent = true;
+    bool obscureNew = true;
+    bool obscureConfirm = true;
     String? errorMessage;
     await showDialog(
       context: context,
@@ -553,27 +558,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
           builder: (context, setState) {
             return AlertDialog(
               title: const Text('パスワード変更'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: ctrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: '新しいパスワード(6文字以上)',
-                    ),
-                  ),
-                  if (errorMessage != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      errorMessage!,
-                      style: const TextStyle(
-                        color: AppColors.danger,
-                        fontSize: 12,
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: currentCtrl,
+                      obscureText: obscureCurrent,
+                      decoration: InputDecoration(
+                        labelText: '現在のパスワード',
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscureCurrent
+                                ? Icons.visibility_off_rounded
+                                : Icons.visibility_rounded,
+                            size: 20,
+                          ),
+                          onPressed: () => setState(
+                            () => obscureCurrent = !obscureCurrent,
+                          ),
+                        ),
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: newCtrl,
+                      obscureText: obscureNew,
+                      decoration: InputDecoration(
+                        labelText: '新しいパスワード(6文字以上)',
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscureNew
+                                ? Icons.visibility_off_rounded
+                                : Icons.visibility_rounded,
+                            size: 20,
+                          ),
+                          onPressed: () =>
+                              setState(() => obscureNew = !obscureNew),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: confirmCtrl,
+                      obscureText: obscureConfirm,
+                      decoration: InputDecoration(
+                        labelText: '新しいパスワード(確認用・再入力)',
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscureConfirm
+                                ? Icons.visibility_off_rounded
+                                : Icons.visibility_rounded,
+                            size: 20,
+                          ),
+                          onPressed: () => setState(
+                            () => obscureConfirm = !obscureConfirm,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (errorMessage != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        errorMessage!,
+                        style: const TextStyle(
+                          color: AppColors.danger,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
               actions: [
                 TextButton(
@@ -586,8 +641,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onPressed: isSubmitting
                       ? null
                       : () async {
-                          if (ctrl.text.length < 6) {
-                            setState(() => errorMessage = '6文字以上で入力してください');
+                          if (currentCtrl.text.isEmpty) {
+                            setState(
+                              () => errorMessage = '現在のパスワードを入力してください',
+                            );
+                            return;
+                          }
+                          if (newCtrl.text.length < 6) {
+                            setState(() => errorMessage = '新しいパスワードは6文字以上で入力してください');
+                            return;
+                          }
+                          if (newCtrl.text != confirmCtrl.text) {
+                            setState(
+                              () => errorMessage = '新しいパスワードと確認用パスワードが一致しません',
+                            );
+                            return;
+                          }
+                          if (newCtrl.text == currentCtrl.text) {
+                            setState(
+                              () => errorMessage = '現在のパスワードと異なるパスワードを設定してください',
+                            );
                             return;
                           }
                           setState(() {
@@ -595,7 +668,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             errorMessage = null;
                           });
                           try {
-                            await auth.changePassword(ctrl.text);
+                            await auth.changePassword(
+                              currentCtrl.text,
+                              newCtrl.text,
+                            );
                             if (dialogContext.mounted) {
                               Navigator.pop(dialogContext);
                               ScaffoldMessenger.of(context).showSnackBar(
@@ -604,7 +680,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             }
                           } catch (e) {
                             setState(() {
-                              errorMessage = '$e';
+                              errorMessage = '$e'.replaceFirst(
+                                'StateError: ',
+                                '',
+                              );
                               isSubmitting = false;
                             });
                           }

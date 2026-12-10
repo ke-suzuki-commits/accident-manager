@@ -88,10 +88,26 @@ class AuthService extends ChangeNotifier {
     await _auth.signOut();
   }
 
-  Future<void> changePassword(String newPassword) async {
+  /// 現在のパスワードで再認証したうえで、新しいパスワードに変更する。
+  ///
+  /// Firebase Authenticationの仕様上、パスワード変更などのセキュリティに
+  /// 関わる操作は「最近ログインしたセッション」でのみ許可される
+  /// (`requires-recent-login`エラー対策)。そのため毎回、現在のパスワードで
+  /// 再認証(`reauthenticateWithCredential`)してから`updatePassword`を呼ぶ。
+  Future<void> changePassword(
+    String currentPassword,
+    String newPassword,
+  ) async {
     final user = _auth.currentUser;
-    if (user == null) throw StateError('ログインしていません。');
+    if (user == null || user.email == null) {
+      throw StateError('ログインしていません。');
+    }
     try {
+      final credential = EmailAuthProvider.credential(
+        email: user.email!,
+        password: currentPassword,
+      );
+      await user.reauthenticateWithCredential(credential);
       await user.updatePassword(newPassword);
     } on FirebaseAuthException catch (e) {
       throw StateError(_mapAuthError(e));
