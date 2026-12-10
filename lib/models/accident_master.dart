@@ -8,6 +8,7 @@ enum OfficeDept {
   second('輸送2課'),
   metal('メタル便'),
   warehouse('倉庫課'),
+  mishima('三島営業所'),
   unknown('責任区不明');
 
   final String label;

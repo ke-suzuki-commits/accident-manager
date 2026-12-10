@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../models/accident_master.dart';
 import '../models/accident_record.dart';
 
 /// 有責事故の当事者に提出してもらう「反省文」「指導書」の白紙様式PDFを
@@ -84,12 +85,15 @@ class ReflectionGuidancePdfGenerator {
               ),
               pw.SizedBox(height: 14),
               // 管理者押印欄: 押印スペースが狭かったため縦幅を拡大(32→54)。
-              _approvalRow(const [
+              // 「石田次長」は三島営業所の管理者のため、発生部署が三島営業所
+              // の事故のときのみ表示し、それ以外の部署では非表示にする
+              // (2026-12-09 啓太さん指示)。
+              _approvalRow([
                 '鈴木社長',
                 '川瀬部長',
                 '山口部長',
                 '小泉課長',
-                '石田次長',
+                if (r.office == OfficeDept.mishima) '石田次長',
                 '江村課長',
                 '鈴木課長',
                 '佐原課長',
