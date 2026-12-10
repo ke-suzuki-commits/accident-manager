@@ -97,7 +97,7 @@ class ReflectionGuidancePdfGenerator {
               pw.SizedBox(height: 18),
               pw.Text(
                 '※　$occurredStr 発生の　納入異常・部品事故・四輪事故・交通事故・その他'
-                '（${r.accidentType.label}）について、下記のとおり反省いたします。',
+                'について、下記のとおり反省いたします。',
                 style: pw.TextStyle(
                   fontSize: 10.5,
                   color: _textPrimary,
@@ -105,8 +105,9 @@ class ReflectionGuidancePdfGenerator {
                 ),
               ),
               pw.SizedBox(height: 10),
-              // 本文罫線: 本数を増やし(18→24)、下部の余白を罫線欄に充てる。
-              _ruledLines(count: 24),
+              // 本文罫線: 行数を現状(24本)の2/3程度(16本)に減らし、
+              // 1行あたりの高さを広げて記入しやすくする(20→30)。
+              _ruledLines(count: 16, lineHeight: 30),
               pw.SizedBox(height: 14),
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
