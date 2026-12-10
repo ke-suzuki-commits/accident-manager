@@ -738,90 +738,101 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
+      isScrollControlled: true,
       builder: (context) {
+        final maxHeight = MediaQuery.of(context).size.height * 0.85;
         return Container(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+          constraints: BoxConstraints(maxHeight: maxHeight),
           decoration: const BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: AppColors.background,
-                    borderRadius: BorderRadius.circular(2),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    decoration: BoxDecoration(
+                      color: AppColors.background,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-              ),
-              const Text(
-                '旧システム様式で出力',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                '事故・トラブル受付システムで使用していた帳票を出力します。',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 16),
-              _legacyPdfTile(
-                icon: Icons.assignment_rounded,
-                color: const Color(0xFF1565C0),
-                title: 'トラブル・クレーム受付書（管理者用）',
-                subtitle: '6段階承認欄付き',
-                kind: _LegacyPdfKind.admin,
-              ),
-              const SizedBox(height: 10),
-              _legacyPdfTile(
-                icon: Icons.campaign_rounded,
-                color: const Color(0xFFD32F2F),
-                title: '【安全周知】トラブル発生連絡（乗務員展開用）',
-                subtitle: '乗務員への展開・周知用',
-                kind: _LegacyPdfKind.driver,
-              ),
-              const SizedBox(height: 10),
-              _legacyPdfTile(
-                icon: Icons.fact_check_rounded,
-                color: const Color(0xFF1565C0),
-                title: '事故・トラブル周知確認サイン簿',
-                subtitle: '乗務員マスタ連動・署名欄付き',
-                kind: _LegacyPdfKind.signSheet,
-              ),
-              const SizedBox(height: 16),
-              const Divider(height: 1),
-              const SizedBox(height: 12),
-              const Text(
-                '有責事故 当事者提出用(白紙様式)',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(height: 2),
-              const Text(
-                'どちらを提出させるかは内容により後日判断するため、両方出力できます。',
-                style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 10),
-              _legacyPdfTile(
-                icon: Icons.edit_note_rounded,
-                color: const Color(0xFF6D4C41),
-                title: '反省文',
-                subtitle: '白紙様式・手書き記入欄',
-                kind: _LegacyPdfKind.reflection,
-              ),
-              const SizedBox(height: 10),
-              _legacyPdfTile(
-                icon: Icons.menu_book_rounded,
-                color: const Color(0xFF6D4C41),
-                title: '指導書',
-                subtitle: '白紙様式・手書き記入欄',
-                kind: _LegacyPdfKind.guidance,
-              ),
-            ],
+                const Text(
+                  '旧システム様式で出力',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  '事故・トラブル受付システムで使用していた帳票を出力します。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _legacyPdfTile(
+                  icon: Icons.assignment_rounded,
+                  color: const Color(0xFF1565C0),
+                  title: 'トラブル・クレーム受付書（管理者用）',
+                  subtitle: '6段階承認欄付き',
+                  kind: _LegacyPdfKind.admin,
+                ),
+                const SizedBox(height: 10),
+                _legacyPdfTile(
+                  icon: Icons.campaign_rounded,
+                  color: const Color(0xFFD32F2F),
+                  title: '【安全周知】トラブル発生連絡（乗務員展開用）',
+                  subtitle: '乗務員への展開・周知用',
+                  kind: _LegacyPdfKind.driver,
+                ),
+                const SizedBox(height: 10),
+                _legacyPdfTile(
+                  icon: Icons.fact_check_rounded,
+                  color: const Color(0xFF1565C0),
+                  title: '事故・トラブル周知確認サイン簿',
+                  subtitle: '乗務員マスタ連動・署名欄付き',
+                  kind: _LegacyPdfKind.signSheet,
+                ),
+                const SizedBox(height: 16),
+                const Divider(height: 1),
+                const SizedBox(height: 12),
+                const Text(
+                  '有責事故 当事者提出用(白紙様式)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'どちらを提出させるかは内容により後日判断するため、両方出力できます。',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _legacyPdfTile(
+                  icon: Icons.edit_note_rounded,
+                  color: const Color(0xFF6D4C41),
+                  title: '反省文',
+                  subtitle: '白紙様式・手書き記入欄',
+                  kind: _LegacyPdfKind.reflection,
+                ),
+                const SizedBox(height: 10),
+                _legacyPdfTile(
+                  icon: Icons.menu_book_rounded,
+                  color: const Color(0xFF6D4C41),
+                  title: '指導書',
+                  subtitle: '白紙様式・手書き記入欄',
+                  kind: _LegacyPdfKind.guidance,
+                ),
+              ],
+            ),
           ),
         );
       },
