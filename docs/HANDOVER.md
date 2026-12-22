@@ -1,8 +1,16 @@
 # 事故管理アプリ(IDEX) 開発引継ぎ資料
 
-作成日: 2026年12月5日
+作成日: 2026年12月5日(初版) / 2026年12月10日 最終更新
 作成者: Genspark AI開発エージェント(旧担当)
-引継ぎ先: 新担当AIエージェント
+引継ぎ先: 新担当AIエージェント(Genteam スーパーチーム)
+
+**2026-12-10 追記について**: 本資料は初版(12/5作成、13章まで)をベースに、
+12/5以降に発生した追加のチャットセッション3回分の内容を「第15章」として
+末尾に追記したものです。1〜14章は初版のまま変更していません。
+**第15章が今回のGenteamスーパーチームへの引継ぎにおいて最も重要な最新情報です。**
+特に15.3(パスワード運用)・15.4(印刷機能の不具合修正)・15.5(反省文PDF緊急出力)は、
+ユーザー(鈴木啓太様)との直近のやり取りの中で解決/未解決の課題を含むため、
+必ず目を通してください。
 
 ---
 
@@ -681,7 +689,7 @@ ls -la build/app/outputs/flutter-apk/app-release.apk
 
 ---
 
-## 14. 新担当エージェントへの推奨アクション
+## 14. 新担当エージェントへの推奨アクション(初版時点のもの。最新版は第16章参照)
 
 1. まず本資料全体を読み、`lib/services/report_data.dart`と
    `lib/services/report_pdf_generator.dart`の冒頭コメント(個人情報保護の設計原則)に
@@ -694,5 +702,388 @@ ls -la build/app/outputs/flutter-apk/app-release.apk
    「個人情報保護の設計原則(AIに渡すデータとPDF表示のみのデータを分離)」の3点を踏襲すること
 6. ユーザー(鈴木様)とのやり取りは日本語・ゴシック体UI・モダンデザイン・論理的説明+拡張提案の
    スタイルを継続すること
+
+---
+
+## 15. 【2026-12-10追記】12/5以降に実施した3セッション分の作業記録
+
+本章は、初版(第1〜14章、2026-12-05時点)の後に行われた3回のチャットセッションの
+内容を、Genteamスーパーチームへの引継ぎのために時系列で記録したものである。
+セッションを跨いだコンテキストが失われないよう、ユーザーの発言は可能な限り原文を
+引用している。
+
+### 15.1 セッション構成の概要
+
+| # | セッションの主題 | 状態 |
+|---|---|---|
+| 15.2 | パスワード変更機能の改修(現在パスワード再認証+確認用入力) | 完了・デプロイ済み |
+| 15.3 | 全社員アカウントのパスワード一括リセット(`123456`) | 完了(デプロイ不要、サーバーサイド作業) |
+| 15.4 | 「旧システム様式で出力」ボトムシートのスクロール不具合修正 | 完了・GitHub push済み・**Cloudflare/APK未反映** |
+| 15.5 | 反省文の白紙PDFを緊急で2枚出力する依頼への対応 | 完了(ファイル納品のみ、コード変更なし) |
+
+### 15.2 パスワード変更機能の改修(セッション1)
+
+**ユーザー指示(原文)**:
+「変更の際は現在のパスワードの入力と新しいパスワードを入力する時は確認用で再度入力する
+ようにし、１回と２回目が合致しないとエラーが起きるようにしてください」
+
+**対応内容**:
+- `lib/services/auth_service.dart`の`changePassword`メソッドのシグネチャを
+  `changePassword(String currentPassword, String newPassword)`に変更。
+  Firebase Authの`reauthenticateWithCredential`(`EmailAuthProvider.credential`で
+  現在のメール+現在パスワードから再認証用credentialを生成)を追加してから
+  `user.updatePassword(newPassword)`を呼ぶように変更(2026-12-10時点のコード、
+  `auth_service.dart` 97〜115行目に該当、下記に実コードを転記):
+
+```dart
+Future<void> changePassword(
+  String currentPassword,
+  String newPassword,
+) async {
+  final user = _auth.currentUser;
+  if (user == null || user.email == null) {
+    throw StateError('ログインしていません。');
+  }
+  try {
+    final credential = EmailAuthProvider.credential(
+      email: user.email!,
+      password: currentPassword,
+    );
+    await user.reauthenticateWithCredential(credential);
+    await user.updatePassword(newPassword);
+  } on FirebaseAuthException catch (e) {
+    throw StateError(_mapAuthError(e));
+  }
+}
+```
+
+- `lib/screens/settings_screen.dart`の`_showChangePasswordDialog`を全面改修し、
+  「現在のパスワード」「新しいパスワード」「確認用パスワード」の3フィールド構成に変更。
+  各フィールドに表示/非表示トグルを実装し、以下のバリデーションを追加:
+  - 現在パスワード未入力時はエラー
+  - 新パスワードが6文字未満の場合はエラー(Firebase Authの最小文字数要件)
+  - 新パスワードと確認用パスワードが一致しない場合はエラー
+  - (暗黙的に)現在パスワードが誤っている場合はFirebase側の
+    `reauthenticateWithCredential`が`FirebaseAuthException`を投げ、
+    `_mapAuthError`でユーザー向けメッセージに変換される
+
+**デプロイ状況**: コミット`b54d063`「パスワード変更機能を改修:現在パスワードによる
+再認証と確認用入力の一致検証を追加」。GitHub(`origin/main`)へpush済み、
+Cloudflare Pagesへデプロイ済み(本番URL反映確認済み)、APKもリリースビルド
+(70.2MB)まで完了済み。**このタスクに関しては完全に本番反映が完了している。**
+
+### 15.3 全社員パスワード一括リセット(セッション1の続き)
+
+**ユーザー指示(原文)**:
+「アカウントを登録してある社員でパスワードが分からなくなった人が多発したので、
+一旦全アカウントのパスワードを「123456」に変更してください」
+
+**経緯**:
+1. 当初、サンドボックスにアップロードされていたFirebase Admin SDK鍵ファイルが、
+   実際には秘密鍵(`private_key`)を含まないクライアント設定情報相当のファイルで
+   あったため、`firebase-admin`SDKの初期化(`credentials.Certificate(...)`)が
+   失敗し、サーバーサイドでのパスワード一括変更がブロックされた
+2. ユーザーに鍵の再アップロードを依頼したところ、「秘密鍵アップロードしました。
+   確認してください」と返信があり、正式なサービスアカウント鍵(`type: service_account`、
+   `private_key`あり、`client_email: firebase-adminsdk-fbsvc@idex-trouble-management.iam.gserviceaccount.com`)
+   であることを確認
+3. Firebase Admin SDK(Python、`firebase-admin==7.1.0`)経由で
+   `auth.list_users().iterate_all()`により登録済み全ユーザー(14アカウント)を列挙し、
+   `auth.update_user(uid, password='123456')`で全員分パスワードを一括変更
+4. 変更後、Firebase Identity Toolkit REST API(`accounts:signInWithPassword`)を
+   使い、実際にログインできるかを複数アカウントでサンプル検証し、成功を確認
+
+**使用した一時スクリプト(実行後すべて削除済み、再現する場合は同等のロジックで
+作成し直す必要がある)**:
+- `/tmp/list_users.py`: `auth.list_users().iterate_all()`で全ユーザーのuid/emailを列挙
+- `/tmp/reset_passwords.py`: 列挙した全uidに対し`auth.update_user(uid, password='123456')`を実行
+- `/tmp/verify_login.py`: Identity Toolkit REST APIの`accounts:signInWithPassword`
+  エンドポイントに対し、Firebase WebのAPIキー(`google-services.json`または
+  `firebase_options.dart`内の`apiKey`)を使ってPOSTし、実ログイン検証を実施
+
+**重要な注意点(次担当者向け)**:
+- このタスクは**コード変更を一切伴わない、Firebase側のデータ操作のみ**のタスクで
+  あったため、GitHubコミットやデプロイは発生していない
+- 全14アカウントのパスワードが現在`123456`になっている状態。これはセキュリティ上
+  暫定的な措置であり、**各社員が個別にログイン後、15.2で実装した「パスワード変更」
+  画面から各自のパスワードを変更することが前提**の運用。次担当者がこの点について
+  ユーザーに状況確認・案内を促すことが望ましい
+- Firebase Admin SDKの鍵ファイルの所在は、本資料執筆時点のサンドボックスでは
+  `/opt/flutter/firebase-admin-sdk.json`(または`/opt/flutter/`配下の
+  "adminsdk"を含むファイル名)。Genteamスーパーチームの新しいサンドボックス環境に
+  この鍵ファイルが引き継がれるかは不明なため、**同様の操作が必要な場合は
+  鍵ファイルの有無を最初に確認し、なければ鈴木様に再アップロードを依頼すること**
+
+### 15.4 「旧システム様式で出力」ボトムシートのスクロール不具合修正(セッション2・3)
+
+#### 15.4.1 ユーザー指示と調査の経緯
+
+セッション2でのユーザー指示(原文):「印刷できるようにして」
+
+この指示を受け、事故詳細画面の反省文PDF印刷機能(`_printLegacyPdf()`経由、
+`printing`パッケージの`Printing.layoutPdf()`を使用)は**コード上は既に実装済み**
+であることが判明したが、実際にブラウザ上で正常に動作するかどうかの実機検証が
+必要になった。検証にはPuppeteer(`puppeteer-core`、`/tmp/node_modules`に
+一時インストール済み、`/usr/bin/google-chrome`をheadlessモードで使用)による
+ヘッドレスブラウザ自動操作を用いた。
+
+検証用の一時スクリプト群(`/tmp/test_print*.js`、`/tmp/test_full_flow*.js`、
+`/tmp/test_print_verify.js`、`/tmp/test_print_click.js`)でログイン〜事故詳細画面
+遷移〜「旧システム様式で出力」ボトムシートを開くところまでは成功したが、
+**ボトムシート内で下にスクロールして「反省文」タイルを表示させる操作が、
+`mouse.wheel`・`mouse.down/move/up`ドラッグ・ビューポート変更のいずれを
+試しても一切効かない**という問題に行き当たった。
+
+#### 15.4.2 根本原因の特定(セッション3で解決)
+
+`lib/screens/accident_detail_screen.dart`の`_openLegacyPdfSheet()`メソッドを
+精査した結果、`showModalBottomSheet`の中身が**スクロール機能を持たない固定の
+`Column`**で実装されていたことが根本原因と判明した。このボトムシートには
+以下6項目のタイルが縦に並んでいる:
+1. トラブル・クレーム受付書(管理者用)
+2. 【安全周知】トラブル発生連絡(乗務員展開用)
+3. 事故・トラブル周知確認サイン簿
+4. (区切り線)「有責事故 当事者提出用(白紙様式)」の見出し
+5. 反省文
+6. 指導書
+
+画面の高さ(特にスマホや小さいブラウザウィンドウ)によっては、これら全項目が
+画面に収まりきらず、下部の「反省文」「指導書」タイルが画面外に隠れて
+**タップ自体ができない状態**になっていた。Puppeteerでスクロールが効かなかった
+のも、そもそもスクロール可能な要素(`SingleChildScrollView`やDOM上の
+overflow:auto要素)が存在しなかったためと判明。印刷機能のロジック自体
+(`Printing.layoutPdf()`)に問題はなかった。
+
+#### 15.4.3 実施した修正
+
+`lib/screens/accident_detail_screen.dart`の`_openLegacyPdfSheet()`を以下のように修正:
+
+- `showModalBottomSheet`に`isScrollControlled: true`を追加
+- シート本体の`Container`に`constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85)`を追加(画面高さの85%を上限)
+- `Container`の直接の子を`SingleChildScrollView`でラップし、その中に既存の`Column`
+  (`mainAxisSize: MainAxisSize.min`)をそのまま配置
+- `SingleChildScrollView`の`padding`に、元々`Container`に付けていた
+  `EdgeInsets.fromLTRB(20, 20, 20, 28)`を移動
+
+現在(2026-12-10時点)のコード構造(行番号は`accident_detail_screen.dart`、
+`dart format`適用済み):
+```
+29行目:   enum _LegacyPdfKind { admin, driver, signSheet, reflection, guidance }
+317行目:  Future<List<int>?> _buildLegacyPdfBytes(_LegacyPdfKind kind) async { ... }
+355行目:  String _legacyPdfFilename(_LegacyPdfKind kind) { ... }
+371行目:  Future<void> _printLegacyPdf(_LegacyPdfKind kind) async { ... }  // Printing.layoutPdf()使用
+396行目:  Future<void> _downloadLegacyPdf(_LegacyPdfKind kind) async { ... }  // Printing.sharePdf()使用
+737行目:  void _openLegacyPdfSheet() {
+741行目:    isScrollControlled: true,  // ★今回追加
+750行目:    child: SingleChildScrollView(  // ★今回追加
+              ...
+            ),
+          );
+        },
+      );
+    }
+847行目:  Widget _legacyPdfTile({ ... })  // 各タイルの共通ウィジェット
+1018行目: onPressed: _openLegacyPdfSheet,  // 画面右上の「description_rounded」アイコン
+```
+
+**他に同様の未対応ボトムシートが無いか確認済み**: プロジェクト全体で
+`showModalBottomSheet`の使用箇所は`accident_detail_screen.dart`の1箇所のみ
+(`grep -rn "showModalBottomSheet" lib/`で確認済み)であり、他画面への
+横展開は不要。
+
+#### 15.4.4 検証方法と結果
+
+修正後、`flutter analyze`(エラー0件、既存の軽微なinfo2件のみ)→
+`dart format .`→`flutter build web --release`でビルド成功を確認した上で、
+再度Puppeteerでヘッドレスブラウザ検証(ビューポート900x700)を実施:
+
+1. ログイン〜事故詳細画面遷移〜ボトムシートオープンまでのフローは
+   修正前と同様に成功
+2. **修正後は、ビューポート900x700の範囲内に「反省文」「指導書」タイルまで
+   最初から表示されていることをスクリーンショットで確認**(スクロール不要なほど
+   コンパクトに収まった。スクロール操作自体も試したが特に問題は起きなかった)
+3. 「反省文」タイル(座標上`(450, 566)`付近)をクリックしたところ、
+   Puppeteerの`targetcreated`イベントが2回発火し、新規ターゲット
+   (about:blank → PDFデータロード用のiframe相当)が生成されたことを確認。
+   これは`printing`パッケージのWeb実装(`printing_web.dart`)が
+   PDFをBlobとして隠しiframeにロードし`window.print()`相当の処理を
+   呼び出す正常な動作パターンと一致する(ヘッドレスChromeではOSの印刷
+   ダイアログ自体は表示されないため、「新規ターゲット生成」までが
+   確認できる上限)
+4. クリック後、ボトムシートが正しく閉じて事故詳細画面に戻ることも確認
+
+**結論**: 印刷機能のロジック自体(`Printing.layoutPdf()`)は元々正常であり、
+今回の修正でUI上の到達性(タップできない問題)が解消されたことで、
+「反省文」を含む全タイルから印刷操作が実行できる状態になった。
+
+#### 15.4.5 デプロイ状況(★要注意・未完了)
+
+- ✅ コミット`1afc75b`「旧システム様式PDF出力シートをスクロール可能に修正
+  (反省文・指導書タイルに到達できないバグを解消)」
+- ✅ GitHub `origin/main`へpush済み(`b54d063..1afc75b`)
+- ❌ **Cloudflare Pages本番サイト(`accident-manager-idex.pages.dev`)へは
+  未反映**。デプロイを試みた際、`functions/node_modules/event-target-shim/index.d.ts`で
+  `The constant "EventTarget" must be initialized`というesbuildエラーが発生し、
+  `npx wrangler pages deploy build/web --project-name=accident-manager-idex`が
+  失敗した。
+  - **原因の推定**: 第8.2節に記載されている既知の問題(wranglerがプロジェクト
+    ルートの`functions`ディレクトリをCloudflare Pages Functionsとして誤検出する
+    問題)と同種の可能性が高いが、今回は`build/web`を明示的に指定していても
+    エラーが発生した点が初版の記録と異なる。**第8.2節の「`build/web`ディレクトリに
+    `cd`してから`wrangler pages deploy .`を実行する」という回避策を今回は
+    まだ試していない**(予算の都合で前セッションが終了したため)。次担当者は
+    まずこの回避策を試すこと
+- ❌ **APKの再ビルドも未実施**(Web版と同様、Cloudflareデプロイが完了してから
+  同期して実施する運用方針のため保留中)
+
+**次担当者が最初にすべきこと(このタスクに関して)**:
+1. `cd /home/user/flutter_app/build/web && npx wrangler pages deploy . --project-name=accident-manager-idex --branch=main`
+   の形で再度Cloudflareデプロイを試みる(プロジェクトルートではなく`build/web`配下で実行)
+2. それでも同じエラーが出る場合は、`functions/node_modules`を一時的に
+   リネーム/退避してからデプロイし、デプロイ後に元に戻す、または
+   `.wranglerignore`ファイルで`functions/node_modules`を除外する設定を追加する
+   等の対策を検討する
+3. Cloudflareデプロイ成功後、`flutter build apk --release`でAPKもビルドし、
+   Web版とAPK版を同期させる(ユーザーの標準運用方針)
+4. Cloudflare APIトークン・アカウントIDは`docs/SECRETS_DO_NOT_COMMIT.md`に
+   記載の値を`export`して使用(セッションを跨ぐと環境変数が消えるため毎回再設定が必要、
+   第8.4節参照)
+
+### 15.5 反省文の白紙PDFを緊急で2枚出力する依頼への対応(セッション3の最終タスク)
+
+#### 15.5.1 ユーザー指示の真意(重要な認識の訂正)
+
+15.4の印刷機能修正を完了・報告した直後、ユーザーから以下の訂正が入った(原文):
+
+「アプリ上で反省文を印刷できるようにしてほしいのではなく、突発で新しい書式の
+反省文が2枚必要になったので印刷できる形式で出力してほしかっただけです」
+
+**これは重要な認識のズレであり、次担当者も同様の早とちりをしないよう注意喚起する。**
+ユーザーの「印刷できるようにして」という発言は、**アプリ機能の改修要求ではなく、
+今すぐ必要な紙の書類(反省文2枚分)をPDFとして用意してほしいという、単発の
+ドキュメント作成依頼**だった。AIエージェント側はこれをアプリの不具合調査・修正の
+タスクだと解釈して対応してしまったが、結果的に15.4のボトムシート修正自体は
+(偶然ではあるが)アプリの品質改善として有効だったため、そのまま活かす判断とした。
+
+**次担当者への教訓**: 「〜できるようにして」という発言が来た際、まず
+「既存の機能改修を求めているのか、それとも単発の成果物(ファイル)を求めているのか」
+をユーザーに確認する、または文脈(「突発で」「今すぐ」等の緊急性を示す言葉)から
+判断する癖をつけること。今回のケースでは「新しい書式の反省文が2枚必要になった」
+という業務上の緊急事態(事故対応で反省文の提出が急遽必要になった)が背景にあった。
+
+#### 15.5.2 「新しい書式」の解釈について(未確定・要フォロー)
+
+ユーザーの発言に「**新しい書式**の反省文」とあったが、これが以下のどちらを
+意味するのか、本セッション終了時点では**明確に確認が取れていない**:
+
+1. アプリに現在実装済みの反省文PDF様式(白紙様式・手書き記入欄・押印欄付き、
+   `reflection_guidance_pdf_generator.dart`の`generateReflection()`で生成されるもの)
+   をそのまま使う
+2. それとは別の、社内で新たに定められた別フォーマット(見本画像やExcelファイル等が
+   別途存在する可能性)
+
+AIエージェントはユーザーへの確認を求めた上で、**①の前提で一旦対応を進めた**
+(下記15.5.3)。**この確認に対するユーザーからの回答は、本セッション終了時点では
+まだ得られていない。** 次担当者は、会話の続きでこの点についてユーザーからの
+回答を待つか、改めて確認すること。
+
+また、以下の点も未確認のまま:
+- 三島営業所用に「石田次長」の押印欄を追加したバージョンが必要かどうか
+  (`reflection_guidance_pdf_generator.dart`の`generateReflection()`では、
+  事故記録の`office`が`OfficeDept.mishima`の場合のみ石田次長欄を表示する
+  分岐があるが、今回は特定の事故記録に紐付けない「完全な白紙版」を作成したため、
+  石田次長欄は含めていない)
+
+#### 15.5.3 実施した対応(ファイル作成のみ、コード変更なし)
+
+既存の`lib/services/reflection_guidance_pdf_generator.dart`の
+`generateReflection(AccidentRecord r)`メソッドは、特定の`AccidentRecord`
+(発生日・発生部署等)に紐付けてPDFを生成する設計になっており、発生日が
+自動的に印字されてしまう。しかし今回必要なのは**特定の事故記録に紐付かない、
+完全に空欄の白紙様式**だったため、同等のレイアウトを再現する一時的な
+スクリプト(`test/tmp_print/reflection_blank_test.dart`、`flutter test`経由で
+実行、実行後に削除済み)を作成し、以下の点を変更した完全な白紙版を生成した:
+
+- 発生日の印字箇所(`'※　$occurredStr 発生の...'`)を
+  `'※　　　　年　　月　　日　発生の...'`という手書き用の空欄形式に変更
+- 押印欄は三島営業所用の「石田次長」を含まない標準の7名
+  (鈴木社長・川瀬部長・山口部長・小泉課長・江村課長・鈴木課長・佐原課長)のみとした
+- それ以外のレイアウト(罫線16行・記入要領・所属部署/報告者欄等)は
+  `reflection_guidance_pdf_generator.dart`の正式な実装と完全に同一
+
+生成手順:
+1. `flutter test`で1枚分のPDF(`/tmp/reflection_blank_single.pdf`)を生成
+2. `pdfunite`(システムにインストール済みのPDF結合コマンド、`/usr/bin/pdfunite`)で
+   同一PDFを2回結合し、2ページのPDF(`/tmp/反省文_白紙2枚.pdf`、38,730バイト)を作成
+3. `pdftoppm`でPNG変換し、`Read`ツールで目視確認(発生日欄が正しく空欄になっていること、
+   レイアウト崩れがないことを確認)
+4. 確認後、中間生成物(`/tmp/reflection_blank_single.pdf`、PNG類)と
+   一時テストファイル(`test/tmp_print/`ディレクトリごと)を削除
+
+**成果物**: `/tmp/反省文_白紙2枚.pdf`(A4サイズ・2ページ、1ページ=1枚分で同一様式)。
+ユーザーへの回答メッセージ内でこのファイルの内容・構成を説明済み。
+**このファイルはサンドボックスの`/tmp`配下にあり、セッションが切れると
+消失する可能性が高い。Genteamスーパーチームへの引継ぎ時点でこのファイルが
+既に存在しない場合は、上記15.5.3の手順を再現してファイルを再生成する必要がある。**
+
+#### 15.5.4 このタスクに関する完了状況
+
+- コード変更: なし(`lib/`配下のソースコードは一切変更していない)
+- Git: コミット・push不要(ファイル納品のみのタスクのため)
+- デプロイ: 不要
+- **未完了**: ユーザーからの「①アプリの既存様式でよいか、②新しい別書式が必要か」
+  「③三島営業所用の石田次長欄を含めるべきか」の2点についての回答待ち
+
+### 15.6 本資料作成時点(2026-12-10)でのビルド/Git状態
+
+```
+現在のgitブランチ: main
+直前のコミット: 1afc75b 旧システム様式PDF出力シートをスクロール可能に修正
+  (反省文・指導書タイルに到達できないバグを解消)
+git status: nothing to commit, working tree clean(本資料コミット前の状態)
+GitHub origin/main: 1afc75b まで反映済み(push済み)
+Cloudflare Pages本番: b54d063相当(パスワード変更機能)までが反映されている状態。
+  1afc75b(ボトムシート修正)は未反映
+APK: 70.2MBのリリースビルドが存在するが、これはb54d063時点のもの。
+  1afc75b反映後の再ビルドは未実施
+flutter analyze: エラー0件(既知の軽微なinfo2件のみ、第8.7節参照、変化なし)
+```
+
+### 15.7 一時ファイルのクリーンアップ状況
+
+本セッション中にサンドボックスの`/tmp`配下に作成したファイル群:
+```
+/tmp/test_print*.js, /tmp/test_full_flow*.js, /tmp/test_print_verify.js,
+/tmp/test_print_click.js  … Puppeteer検証用スクリプト(未削除の可能性あり)
+/tmp/*.png (a_dashboard.png 〜 v6_after_click_reflection.png等) … 検証用スクリーンショット(未削除の可能性あり)
+/tmp/list_users.py, /tmp/reset_passwords.py, /tmp/verify_login.py … 削除済み
+/tmp/reflection_single.pdf, /tmp/reflection_2枚.pdf, /tmp/reflection_page-*.png … 削除済み
+/tmp/反省文_白紙2枚.pdf … ★成果物として現存(ユーザーへの納品物、削除しないこと)
+```
+Genteamスーパーチームが新しいサンドボックス環境を引き継ぐ場合、上記`/tmp`配下の
+ファイルは基本的に引き継がれない(サンドボックスが別物になるため)。
+`/tmp/反省文_白紙2枚.pdf`が必要な場合は15.5.3の手順で再生成すること。
+
+---
+
+## 16. 新担当エージェント(Genteamスーパーチーム)への推奨アクション(最新版)
+
+第14章の内容に加え、以下を最優先で対応すること。
+
+1. **最優先タスク**: 15.4.5に記載の通り、`accident_detail_screen.dart`の
+   ボトムシート修正(コミット`1afc75b`)がまだCloudflare本番・APKに反映されていない。
+   `cd build/web && wrangler pages deploy .`の形で再デプロイを試み、Web版・APK版を
+   同期させること
+2. **ユーザーへの確認事項(未回答)**: 15.5.2に記載の「新しい書式」の真意、および
+   石田次長欄の要否について、会話の続きでユーザーに確認すること
+3. **ユーザーへの案内事項**: 15.3で全社員(14アカウント)のパスワードを暫定的に
+   `123456`にリセットした状態が続いている。各自が15.2で実装したパスワード変更
+   画面から個別に変更するよう、必要であれば改めて周知を促すこと
+4. 本資料の第1〜14章(初版)の内容は全て引き続き有効。特に第5章(役員要望の
+   積み重ねによる業務ルール)・第8章(既知の問題)・第10章(ユーザーとの
+   コミュニケーション指針)は毎回参照すること
+5. ユーザー(鈴木様)から「ここからはGenteamのスーパーチームに引継ぎます」との
+   明示があったため、今後は本資料を一次情報源として、過去のチャット文脈に
+   頼らずとも開発を継続できるようにすることを最優先に意識すること
 
 以上
