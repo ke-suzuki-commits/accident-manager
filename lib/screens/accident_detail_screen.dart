@@ -901,6 +901,80 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
     );
   }
 
+  /// 事故記録の削除確認ダイアログを表示し、確定されたら削除を実行する。
+  ///
+  /// 削除は取り返しのつかない操作のため、呼び出し元(AppBarのメニュー)は
+  /// 管理者(admin)権限のみに限定している。削除後は`AccidentService`内部で
+  /// 編集ログ(証跡)に自動記録されたうえで、一覧画面まで戻る。
+  Future<void> _confirmAndDeleteRecord() async {
+    final r = _record;
+    final dateStr = DateFormat('yyyy年MM月dd日', 'ja_JP').format(r.occurredAt);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('この事故記録を削除しますか？'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$dateStr ${r.location.isEmpty ? '' : r.location}',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              r.description.isEmpty ? '(発生内容未記入)' : r.description,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              '削除すると元に戻せません。関連する速報メール送信履歴や\n'
+              '編集履歴は証跡として残りますが、この記録自体は一覧・\n'
+              '集計・分析画面から完全に見えなくなります。',
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('キャンセル'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            child: const Text('削除する'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final auth = context.read<AuthService>();
+    final editorName =
+        auth.currentUser?.name ?? context.read<SettingsService>().userName;
+    try {
+      await context.read<AccidentService>().deleteRecord(
+        r.id,
+        editorUid: auth.firebaseUser?.uid ?? '',
+        editorName: editorName,
+        editorEmail: auth.currentUser?.email ?? '',
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('事故記録を削除しました')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('削除に失敗しました: $e')));
+    }
+  }
+
   void _showApiKeyMissingDialog() {
     showDialog(
       context: context,
@@ -1029,6 +1103,13 @@ class _AccidentDetailScreenState extends State<AccidentDetailScreen> {
                 );
                 if (updated != null) setState(() => _record = updated);
               },
+            ),
+          // 削除は取り返しのつかない操作のため、管理者権限のみに表示する。
+          if (context.watch<AuthService>().isAdmin)
+            IconButton(
+              tooltip: '削除',
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: _confirmAndDeleteRecord,
             ),
         ],
       ),
