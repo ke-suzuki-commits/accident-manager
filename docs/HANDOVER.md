@@ -1087,3 +1087,16 @@ Genteamスーパーチームが新しいサンドボックス環境を引き継�
    頼らずとも開発を継続できるようにすることを最優先に意識すること
 
 以上
+
+---
+
+## 17. 【2026-12-23追記】Genteamスーパーチームによる環境再構築・デプロイ確認結果
+
+新サンドボックス(既存チェックアウト無し)で0から環境を構築し、15.4.5の未完了分を確認した結果:
+
+- **環境構築**: Flutter 3.35.4 / Dart 3.9.2 を公式アーカイブから導入。Android SDK(cmdline-tools, platform-tools, platforms;android-35/34/36, build-tools;35.0.0, NDK 27.0.12077973, CMake 3.22.1)と OpenJDK 17 を導入(JAVA_HOME=java-17-openjdk-amd64)。`flutter analyze` はエラー0件(既知のinfo 2件のみ)。
+- **Cloudflare Pages 本番**: 2026-12-22 に commit 3e69474 のWebビルドを `build/web` 配下から wrangler でデプロイ成功(esbuildエラーは再現せず)。その後 commit 134560f(事故記録の削除機能追加。1afc75b を親に含む)が本番にデプロイ済み。2026-12-23時点で本番 `main.dart.js` のSHA-256と、134560f をこのサンドボックスで再ビルドした `main.dart.js` のSHA-256が完全一致することを確認(1afc75bの修正は本番に反映済み)。
+- **Android APK**: commit 134560f から `flutter build apk --release` 成功(70.3MB, versionName 1.0.0)。ただし `android/app/build.gradle.kts` の release ビルドは `signingConfigs.getByName("debug")` のままで、`android/release-key.jks`・`android/key.properties` はこのサンドボックスに存在しないため、APKは **Android Debug鍵で署名**されている(apksignerで確認)。旧APKが別鍵で署名されている場合は上書きインストールできないため、release-key.jks と key.properties の再アップロードが必要。
+- **機密ファイル**: `docs/SECRETS_DO_NOT_COMMIT.md` はこのサンドボックスには無いが、AI Drive の `/Genspark/sandbox/SECRETS_DO_NOT_COMMIT.md` から取得できた(Cloudflare APIトークン等を使用)。**Firebase Admin SDK鍵は `/opt/flutter/` ごと存在せず未取得**(バックエンド操作が必要な場合は鈴木様への再発行・アップロード依頼が必要)。
+- **未回答の確認事項(15.5.2・15.3)**: 反省文の「新しい書式」の真意、三島営業所の石田次長押印欄の要否、全社員14アカウントの暫定パスワード「123456」の各自への変更案内の要否。
+- **手順メモ**: Cloudflareデプロイは `cd build/web && wrangler pages deploy . --project-name=accident-manager-idex --branch=main --commit-dirty=true` で成功(トークンは `SECRETS_DO_NOT_COMMIT.md` の値を環境変数に設定)。APKビルドは JDK 17 必須(Java 21勘定-jshellのみの環境では失敗)。
